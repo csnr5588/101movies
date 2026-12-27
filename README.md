@@ -14,8 +14,7 @@ Minimalist movie, TV, and anime site built with vanilla TypeScript and CSS. Zero
 
 * **Seek Preview**: Hover or scrub the progress bar to preview frames on desktop
 * **5.1 / 7.1 Surround**: Multichannel surround sound upmixing on desktop
-* **AI Enhance**: Real time 2× upscaling, debanding, and auto HDR on desktop
-* **Danmaku**
+* **AI Enhance**: Real time 2× upscaling, debanding, and auto HDR on desktop (HDR on supported Android devices)
 
 ## Seasons, Sources & Sync
 
@@ -73,7 +72,7 @@ Minimalist movie, TV, and anime site built with vanilla TypeScript and CSS. Zero
   <img src="docs/ui-android-tv.png" width="100%" alt="101Movies Android TV App" />
 </p>
 
-* **Lightweight**: Tiny 34 KB app for Android TV, Google TV, and TV boxes
+* **Lightweight**: Tiny 58 KB app for Android TV, Google TV, and TV boxes
 * **Remote Ready**: Full TV remote navigation
 * **Auto Updated**: Web updates appear automatically
 * **Download**: Grab [101movies-tv.apk](https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk) from [Releases](https://github.com/dexterchock/101movies/releases/latest) or build from [android-tv/](android-tv/)

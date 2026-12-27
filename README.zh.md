@@ -4,17 +4,17 @@
 
 极简影视网站，支持电影、剧集和动漫在线观看，原生 TypeScript 和 CSS 编写，无 UI 框架。
 
-![101Movies Preview](docs/preview.png)
+![101Movies Preview](docs/preview-zh.png)
 
 ## 播放器功能
 
 <p>
-  <img src="docs/ui-player-controls.svg" width="100%" alt="101Movies 播放器控制栏" />
+  <img src="docs/ui-player-controls-zh.svg" width="100%" alt="101Movies 播放器控制栏" />
 </p>
 
 * **进度条预览**：电脑端悬停或拖动进度条预览画面
 * **5.1 / 7.1 环绕声**：电脑端多声道环绕声上混
-* **AI 画质增强**：电脑端实时 2× 超分、去色带，支持自动 HDR
+* **AI 画质增强**：电脑端实时 2× 超分、去色带，支持自动 HDR（部分 Android 设备支持自动 HDR）
 * **弹幕**
 
 ## 多季、多源与跨设备同步
@@ -22,7 +22,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/ui-episodes.svg" width="100%" alt="多季整合与多源切换界面" />
+      <img src="docs/ui-episodes-zh.svg" width="100%" alt="多季整合与多源切换界面" />
       <p><strong>多季整合与多源切换</strong></p>
       <ul>
         <li>多季剧集和番剧整合在同一页面</li>
@@ -31,7 +31,7 @@
       </ul>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/ui-sync.svg" width="100%" alt="免账号 4 位码跨设备同步界面" />
+      <img src="docs/ui-sync-zh.svg" width="100%" alt="免账号 4 位码跨设备同步界面" />
       <p><strong>免账号跨设备同步</strong></p>
       <ul>
         <li>4 位临时配对码连接手机、电脑和电视</li>
@@ -47,7 +47,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/ui-watch-party-room.svg" width="100%" alt="一起看底部按钮与房间弹窗" />
+      <img src="docs/ui-watch-party-room-zh.svg" width="100%" alt="一起看底部按钮与房间弹窗" />
       <p><strong>房间与同步</strong></p>
       <ul>
         <li>电脑端底部栏「热门」旁即可打开</li>
@@ -56,7 +56,7 @@
       </ul>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/ui-watch-party-player.svg" width="100%" alt="一起看播放器实时互动表情" />
+      <img src="docs/ui-watch-party-player-zh.svg" width="100%" alt="一起看播放器实时互动表情" />
       <p><strong>表情互动与房主交接</strong></p>
       <ul>
         <li>在播放器底部发送实时漂浮表情</li>
@@ -70,10 +70,10 @@
 ## Android TV 电视端
 
 <p>
-  <img src="docs/ui-android-tv.png" width="100%" alt="101Movies Android TV 电视端界面" />
+  <img src="docs/ui-android-tv-zh.png" width="100%" alt="101Movies Android TV 电视端界面" />
 </p>
 
-* **超轻量体积**：约 34 KB，支持 Android TV、Google TV 和各类电视盒子
+* **超轻量体积**：约 58 KB，支持 Android TV、Google TV 和各类电视盒子
 * **遥控器友好**：完整支持电视遥控器操作
 * **免重装更新**：网页更新后自动生效
 * **下载安装**：在 [Releases](https://github.com/dexterchock/101movies/releases/latest) 下载 [101movies-tv.apk](https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk) 或从 [android-tv/](android-tv/) 自行编译
