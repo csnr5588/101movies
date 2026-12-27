@@ -1489,6 +1489,9 @@ export function createHlsPlayer(
     }
     syncFullscreenClass();
     controls?.resetPointerState();
+    if (fsEl) {
+      controls?.blurControls();
+    }
     controls?.syncState();
     controls?.showControls(true);
   };
