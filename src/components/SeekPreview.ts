@@ -38,6 +38,7 @@ export interface SeekPreviewController {
 interface RamFragEntry {
   url: string;
   key: string;
+  start: number;
   end: number;
   bytes: Uint8Array;
   truncated: boolean;
@@ -61,14 +62,14 @@ const MAX_CONSECUTIVE_INITIAL_FAILURES = 3;
 const SHORT_FRAG_THRESHOLD_SEC = 3;
 const SHORT_FRAG_STEP_SEC = 8;
 
-const MAX_RAM_ENTRIES = 24;
-const MAX_RAM_TOTAL_BYTES = 16 * 1024 * 1024;
+const MAX_RAM_ENTRIES = 80;
+const MAX_RAM_TOTAL_BYTES = 24 * 1024 * 1024;
 const MAX_SINGLE_RAM_BYTES = 8 * 1024 * 1024;
-const MAX_PREDECODE_QUEUE = 24;
+const MAX_PREDECODE_QUEUE = 80;
 const BACK_BUFFER_KEEP_SEC = 30;
-const IDLE_PREDECODE_FAST_WEBCODECS_MS = 30;
+const IDLE_PREDECODE_FAST_WEBCODECS_MS = 16;
 const IDLE_PREDECODE_FAST_FALLBACK_MS = 120;
-const IDLE_PREDECODE_UPSCALE_WEBCODECS_MS = 90;
+const IDLE_PREDECODE_UPSCALE_WEBCODECS_MS = 35;
 const IDLE_PREDECODE_UPSCALE_FALLBACK_MS = 320;
 const IDLE_RETRY_DELAY_MS = 500;
 const TS_PACKET_SIZE = 188;
@@ -851,9 +852,24 @@ export function createSeekPreview(
       (ramCache.size > MAX_RAM_ENTRIES || ramTotalBytes > MAX_RAM_TOTAL_BYTES) &&
       ramCache.size > 0
     ) {
-      const oldestUrl = ramCache.keys().next().value;
-      if (oldestUrl === undefined) break;
-      removeRamEntry(oldestUrl);
+      let victimUrl: string | undefined;
+      let victimBehind = false;
+      let victimDist = -1;
+      ramCache.forEach((entry, url) => {
+        const isBehind = curTime > 0 && entry.end < curTime;
+        const dist = Math.abs(entry.start - curTime);
+        if (
+          victimUrl === undefined ||
+          (isBehind && !victimBehind) ||
+          (isBehind === victimBehind && dist > victimDist)
+        ) {
+          victimUrl = url;
+          victimBehind = isBehind;
+          victimDist = dist;
+        }
+      });
+      if (victimUrl === undefined) break;
+      removeRamEntry(victimUrl);
     }
   };
 
@@ -1915,6 +1931,7 @@ export function createSeekPreview(
       ramCache.set(frag.url, {
         url: frag.url,
         key: fragKey,
+        start: Number.isFinite(frag.start) ? frag.start : 0,
         end: frag.start + frag.duration,
         bytes: copy,
         truncated,
