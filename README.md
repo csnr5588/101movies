@@ -107,6 +107,12 @@ VOD_SITES_JSON='[{"id":"example","name":"Server 1","api":"https://example.com/ap
 npm run dev
 ```
 
+## Why
+
+I have nothing against subscriptions. I was an early subscriber to Spotify back in the day and an early ChatGPT subscriber too. Both are worth it because you actually get what you pay for.
+
+Movie streaming is the opposite. Every film ends up locked behind a separate subscription, so you never really get your money's worth. That is why I built this.
+
 ## Disclaimer
 
 This repository contains only the frontend UI, metadata helpers, and player utilities. It does not host or bundle any video files or third party streaming sources.
