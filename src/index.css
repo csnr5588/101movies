@@ -3547,6 +3547,29 @@ svg {
   }
 }
 
+@media (max-width: 440px) {
+  .pctrl-bar {
+    padding: 24px 10px 10px 10px;
+  }
+
+  .pctrl-left,
+  .pctrl-right {
+    gap: 2px;
+  }
+
+  .pctrl-btn,
+  .pctrl-speed-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .pctrl-time {
+    gap: 3px;
+    margin-left: 2px;
+    font-size: 11.5px;
+  }
+}
+
 /* Vertical Borderless Speed Popover Menu */
 .pctrl-menu {
   position: absolute;

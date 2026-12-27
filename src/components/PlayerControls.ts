@@ -7,7 +7,7 @@ export interface PlayerControlsOptions {
   container: HTMLElement;
   video: HTMLVideoElement;
   signal: AbortSignal;
-  canUpscale: boolean;
+  canUpscale: boolean | (() => boolean);
   isUpscaleActive: () => boolean;
   onToggleUpscale: () => void;
   getSurroundChannels?: () => 0 | 6 | 8;
@@ -281,14 +281,12 @@ export function createPlayerControls(
   });
   speedWrap.append(speedBtn, menuEl);
 
-  // Direct AI Upscale toggle button (desktop WebGPU/WebGL2 only)
-  let upscaleBtn: HTMLButtonElement | null = null;
-  if (options.canUpscale) {
-    upscaleBtn = document.createElement("button");
-    upscaleBtn.type = "button";
-    upscaleBtn.className = "pctrl-btn pctrl-upscale-btn";
-    upscaleBtn.innerHTML = icons.aiUpscale("", 20);
-  }
+  // Direct AI Enhance toggle button (desktop WebGPU/WebGL2 or Android HDR-only after probe)
+  const upscaleBtn = document.createElement("button");
+  upscaleBtn.type = "button";
+  upscaleBtn.className = "pctrl-btn pctrl-upscale-btn";
+  upscaleBtn.innerHTML = icons.aiUpscale("", 20);
+  upscaleBtn.hidden = true;
 
   // Direct 5.1 / 7.1 Surround toggle button (desktop with multichannel output only)
   const surroundBtn = document.createElement("button");
@@ -370,9 +368,7 @@ export function createPlayerControls(
   reactCompactWrap.append(reactToggleBtn, reactMenuEl);
   centerGroup.append(reactBar, reactCompactWrap);
 
-  rightGroup.append(danmakuBtn, speedWrap);
-  if (upscaleBtn) rightGroup.appendChild(upscaleBtn);
-  rightGroup.append(surroundBtn, pipBtn, fsBtn);
+  rightGroup.append(danmakuBtn, speedWrap, upscaleBtn, surroundBtn, pipBtn, fsBtn);
 
   row.append(leftGroup, centerGroup, rightGroup);
   bar.append(progress, row);
@@ -659,10 +655,15 @@ export function createPlayerControls(
     const pipAllowed = Boolean(options.isPipSupported?.());
     const pipActive = pipAllowed && Boolean(options.isPipActive?.());
 
-    if (upscaleBtn) {
+    const isUpscaleAllowed = () =>
+      typeof options.canUpscale === "function"
+        ? Boolean(options.canUpscale())
+        : Boolean(options.canUpscale);
+    const upAllowed = isUpscaleAllowed();
+    upscaleBtn.hidden = !upAllowed;
+    if (upAllowed) {
       upscaleBtn.disabled = pipActive;
-      const upActive =
-        !pipActive && Boolean(options.canUpscale && options.isUpscaleActive());
+      const upActive = !pipActive && Boolean(options.isUpscaleActive());
       upscaleBtn.classList.toggle("is-active", upActive);
       upscaleBtn.setAttribute("aria-pressed", String(upActive));
       upscaleBtn.setAttribute("aria-label", t("player.upscaleAria"));
@@ -930,20 +931,23 @@ export function createPlayerControls(
     { signal }
   );
 
-  if (upscaleBtn) {
-    upscaleBtn.addEventListener(
-      "click",
-      (e) => {
-        e.stopPropagation();
-        closeMenu();
-        options.onToggleUpscale();
-        syncState();
-        if (e.detail > 0) upscaleBtn?.blur();
-        showControls(true);
-      },
-      { signal }
-    );
-  }
+  upscaleBtn.addEventListener(
+    "click",
+    (e) => {
+      e.stopPropagation();
+      const upAllowed =
+        typeof options.canUpscale === "function"
+          ? Boolean(options.canUpscale())
+          : Boolean(options.canUpscale);
+      if (!upAllowed) return;
+      closeMenu();
+      options.onToggleUpscale();
+      syncState();
+      if (e.detail > 0) upscaleBtn.blur();
+      showControls(true);
+    },
+    { signal }
+  );
 
   surroundBtn.addEventListener(
     "click",

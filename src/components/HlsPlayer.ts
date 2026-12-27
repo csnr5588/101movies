@@ -34,9 +34,13 @@ import {
 } from "./TsPtsAdDetector";
 import {
   createVideoUpscaler,
+  isAndroidHdrCandidate,
   isDesktopUpscaleSupported,
+  probeAndroidHdrEnhanceSupported,
+  readAndroidHdrSessionPreference,
   readUpscalePreference,
   VideoUpscalerController,
+  writeAndroidHdrSessionPreference,
   writeUpscalePreference,
 } from "./VideoUpscaler";
 
@@ -476,7 +480,11 @@ export function createHlsPlayer(
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
   const desktopUpscale = isDesktopUpscaleSupported();
+  const androidHdrCandidate = !desktopUpscale && isAndroidHdrCandidate();
   const desktopSeekPreview = isDesktopSeekPreviewSupported();
+  let enhanceMode: "none" | "desktop" | "android-hdr" = desktopUpscale
+    ? "desktop"
+    : "none";
   let danmakuActive = Boolean(options.danmakuEnabled);
   let isUpscaleMode = desktopUpscale ? readUpscalePreference() : false;
   let resumeUpscaleAfterPip = false;
@@ -757,11 +765,19 @@ export function createHlsPlayer(
     if (destroyed || !upscaler || isPipActive()) return;
     resumeUpscaleAfterPip = false;
     if (isUpscaleMode) {
-      writeUpscalePreference(false);
+      if (enhanceMode === "desktop") {
+        writeUpscalePreference(false);
+      } else if (enhanceMode === "android-hdr") {
+        writeAndroidHdrSessionPreference(false);
+      }
       disableUpscale();
     } else {
       isUpscaleMode = true;
-      writeUpscalePreference(true);
+      if (enhanceMode === "desktop") {
+        writeUpscalePreference(true);
+      } else if (enhanceMode === "android-hdr") {
+        writeAndroidHdrSessionPreference(true);
+      }
       upscaler.setEnabled(true);
       controls?.syncState();
     }
@@ -775,10 +791,11 @@ export function createHlsPlayer(
     });
   }
 
-  if (desktopUpscale) {
+  const mountUpscaler = (mode: "desktop" | "android-hdr") => {
     upscaler = createVideoUpscaler({
       container,
       video,
+      mode,
       initialEnabled: isUpscaleMode,
       isAnimation: Boolean(options.isAnimation),
       onActiveChange: (active) => {
@@ -790,26 +807,40 @@ export function createHlsPlayer(
       },
       onTaintedSource: () => {
         if (destroyed) return;
-        if (
-          !triedDirectCors &&
-          !isHttpOnHttps &&
-          !alreadyProxied
-        ) {
+        if (!triedDirectCors && !isHttpOnHttps && !alreadyProxied) {
           triedDirectCors = true;
           pendingSeek = video.currentTime || pendingSeek;
           video.crossOrigin = "anonymous";
           void startPlayback(playbackEstablished);
           return;
         }
+        if (mode === "android-hdr") {
+          writeAndroidHdrSessionPreference(false);
+        }
         disableUpscale();
       },
       onDisable: () => {
         if (!destroyed && isUpscaleMode) {
           isUpscaleMode = false;
+          if (mode === "android-hdr") {
+            writeAndroidHdrSessionPreference(false);
+          }
           container.classList.remove("is-upscaling");
           controls?.syncState();
         }
       },
+    });
+  };
+
+  if (desktopUpscale) {
+    mountUpscaler("desktop");
+  } else if (androidHdrCandidate) {
+    void probeAndroidHdrEnhanceSupported().then((supported) => {
+      if (destroyed || !supported || upscaler) return;
+      enhanceMode = "android-hdr";
+      isUpscaleMode = readAndroidHdrSessionPreference();
+      mountUpscaler("android-hdr");
+      controls?.syncState();
     });
   }
 
@@ -844,7 +875,7 @@ export function createHlsPlayer(
     container,
     video,
     signal,
-    canUpscale: Boolean(upscaler),
+    canUpscale: () => enhanceMode !== "none",
     isUpscaleActive: () => isUpscaleMode,
     onToggleUpscale: toggleUpscale,
     getSurroundChannels: () => surround?.getTargetChannels() || 0,
