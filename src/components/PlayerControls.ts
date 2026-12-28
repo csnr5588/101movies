@@ -404,6 +404,7 @@ export function createPlayerControls(
 
     const inputEl = document.createElement("input");
     inputEl.type = "text";
+    inputEl.name = kind === "intro" ? "skip-intro" : "skip-outro";
     inputEl.className = "pctrl-skip-input";
     inputEl.inputMode = "numeric";
     inputEl.placeholder = "--:--";

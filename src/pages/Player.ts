@@ -3033,6 +3033,7 @@ export function mount(
   }
 
   function getNextEpisodeTarget(): { seasonIdx: number; episodeIdx: number } | null {
+    if (type === "movie") return null;
     if (activeServerIndex === null) return null;
     const derived = getDerivedState();
     if (!derived.activeServer) return null;
@@ -3518,8 +3519,10 @@ export function mount(
         const errInfo = document.createElement("div");
         errInfo.className = "player-info";
         errInfo.innerHTML = `<h1 class="player-title">${escapeHtml(
-          t("common.untitled")
-        )}</h1>`;
+          t("player.notFoundTitle")
+        )}</h1><p class="player-overview">${escapeHtml(
+          t("player.notFoundDesc")
+        )}</p>`;
         stageEl.replaceChildren(errInfo);
         return;
       }
@@ -3867,6 +3870,11 @@ export function mount(
       active && serverBarEl.contains(active) ? active.dataset.sourceId : undefined;
     const prevFocusNav =
       active && serverBarEl.contains(active) ? active.dataset.serverNav : undefined;
+
+    if (detailsUnavailable && !details) {
+      serverBarEl.replaceChildren();
+      return;
+    }
 
     if (resolving) {
       const row = document.createElement("div");
@@ -4223,6 +4231,11 @@ export function mount(
 
     popoverWrapRef = null;
 
+    if (detailsUnavailable && !details) {
+      serverBarEl.replaceChildren();
+      return;
+    }
+
     if (resolving) {
       if (hasPendingResume) {
         const skelResume = document.createElement("div");
@@ -4366,6 +4379,7 @@ export function mount(
         headerActions.className = "episodes-popover-actions";
 
         if (
+          type !== "movie" &&
           !isManualPickerOpen &&
           (popoverEpisodes.length > 1 || popoverHasMultipleSeasons)
         ) {
@@ -5019,6 +5033,7 @@ export function mount(
           if (!details) {
             detailsUnavailable = true;
             syncStage();
+            renderBottomBar();
           }
           return;
         }
@@ -5036,6 +5051,7 @@ export function mount(
         if (!details) {
           detailsUnavailable = true;
           syncStage();
+          renderBottomBar();
         }
         if (danmakuDeferTimer !== null) {
           window.clearTimeout(danmakuDeferTimer);
