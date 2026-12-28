@@ -3089,6 +3089,10 @@ svg {
 .pctrl-spinner[hidden],
 .pctrl-center-play[hidden],
 .pctrl-menu[hidden],
+.pctrl-skip-wrap[hidden],
+.pctrl-skip-menu[hidden],
+.pctrl-skip-clear-btn[hidden],
+.pctrl-progress-skip-zone[hidden],
 .pctrl-btn[hidden],
 .pctrl-time-end-dot[hidden],
 .pctrl-time-ends[hidden],
@@ -3190,10 +3194,35 @@ svg {
   background: #ffffff;
 }
 
+.pctrl-progress-skip-zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: rgba(250, 204, 21, 0.85);
+  pointer-events: none;
+  transition: background-color 0.15s ease;
+}
+
+.pctrl-progress-skip-zone.is-dimmed {
+  background: rgba(250, 204, 21, 0.32);
+}
+
+.pctrl-progress-skip-intro {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+}
+
+.pctrl-progress-skip-outro {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+}
+
 .pctrl-progress-thumb {
   position: absolute;
   top: 50%;
   left: 0;
+  z-index: 2;
   width: 14px;
   height: 14px;
   margin-top: -7px;
@@ -3654,6 +3683,163 @@ svg {
 
 .pctrl-speed-pill:focus-visible {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+/* Compact Borderless Skip Intro / Outro Popover */
+.pctrl-skip-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pctrl-skip-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  z-index: 10;
+  width: 266px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(18, 18, 18, 0.94);
+  border: none;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #ffffff;
+  pointer-events: auto;
+}
+
+.pctrl-skip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.pctrl-skip-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+
+.pctrl-skip-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pctrl-skip-toggle,
+.pctrl-skip-set-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.pctrl-skip-toggle.is-active {
+  background: #ffffff;
+  color: #000000;
+}
+
+.pctrl-skip-set-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pctrl-skip-toggle:not(.is-active):hover,
+  .pctrl-skip-set-btn:not(:disabled):hover {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+
+  .pctrl-skip-toggle.is-active:hover {
+    background: #f0f0f0;
+    color: #000000;
+  }
+}
+
+.pctrl-skip-toggle:focus-visible,
+.pctrl-skip-set-btn:focus-visible,
+.pctrl-skip-clear-btn:focus-visible {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+}
+
+.pctrl-skip-input {
+  width: 58px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  outline: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease, opacity 0.14s ease;
+}
+
+.pctrl-skip-input::placeholder {
+  color: rgba(255, 255, 255, 0.35);
+}
+
+.pctrl-skip-input:focus {
+  border-color: rgba(255, 255, 255, 0.65);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.pctrl-skip-input:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pctrl-skip-input.is-invalid {
+  border-color: #f87171;
+  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.55);
+}
+
+.pctrl-skip-clear-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.68);
+  cursor: pointer;
+  outline: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pctrl-skip-clear-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+  }
+}
+
+@media (max-height: 460px) {
+  .pctrl-skip-menu {
+    bottom: calc(100% + 6px);
+    max-height: calc(100vh - 110px);
+    overflow-y: auto;
+  }
 }
 
 .player-hero {

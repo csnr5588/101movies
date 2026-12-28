@@ -52,6 +52,7 @@ export interface TsPtsAdDetectorController {
   onTimeUpdate: () => void;
   onSeek: () => void;
   onPlaybackStateChange: () => void;
+  isInternalSkip: () => boolean;
   getConfirmedRanges: () => ConfirmedAdRange[];
   reset: () => void;
   destroy: () => void;
@@ -875,6 +876,10 @@ export function createTsPtsAdDetector(
 
     onPlaybackStateChange() {
       checkAndSkip("timeupdate");
+    },
+
+    isInternalSkip() {
+      return isInternalSkip;
     },
 
     getConfirmedRanges(): ConfirmedAdRange[] {

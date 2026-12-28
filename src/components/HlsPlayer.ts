@@ -24,6 +24,11 @@ import {
   SeekPreviewController,
 } from "./SeekPreview";
 import {
+  createSkipSegmentsController,
+  isDesktopSkipSupported,
+  type SkipSegmentsController,
+} from "./SkipSegments";
+import {
   createSurroundUpmixer,
   readSurroundPreference,
   SurroundUpmixerController,
@@ -420,6 +425,10 @@ export interface HlsPlayerOptions {
   onUserVolumeInteraction?: () => void;
   isWatchPartyActive?: () => boolean;
   onSendReaction?: (id: number) => void;
+  skipContext?: { showId: string; seasonNumber: number } | null;
+  onHostIntroSkip?: (targetSec: number) => boolean;
+  onOutroReached?: () => { advance: boolean; pauseAndFinish: boolean };
+  onClearOutroFinished?: () => void;
 }
 
 export interface HlsPlayerController {
@@ -476,6 +485,7 @@ export function createHlsPlayer(
   let danmaku: DanmakuOverlayController | null = null;
   let seekPreview: SeekPreviewController | null = null;
   let ptsAdDetector: TsPtsAdDetectorController | null = null;
+  let skipSegments: SkipSegmentsController | null = null;
   let surround: SurroundUpmixerController | null = null;
   let controls: PlayerControlsController | null = null;
   const desktopDanmaku = isDesktopDanmakuSupported();
@@ -865,6 +875,51 @@ export function createHlsPlayer(
     isDisabled: options.isGuestLocked,
   });
 
+  const isAnyProgrammaticSeek = () =>
+    Boolean(
+      options.isProgrammaticSeek?.() ||
+        ptsAdDetector?.isInternalSkip() ||
+        skipSegments?.isInternalSkip() ||
+        (pendingSeek > 0 && !initialSeekApplied)
+    );
+
+  if (options.skipContext && isDesktopSkipSupported()) {
+    skipSegments = createSkipSegmentsController({
+      video,
+      showId: options.skipContext.showId,
+      seasonNumber: options.skipContext.seasonNumber,
+      initialTime: options.initialTime ?? 0,
+      isGuestLocked: options.isGuestLocked,
+      isProgrammaticSeek: () =>
+        Boolean(
+          options.isProgrammaticSeek?.() ||
+            ptsAdDetector?.isInternalSkip() ||
+            (pendingSeek > 0 && !initialSeekApplied)
+        ),
+      onIntroSkip: (targetSec) => {
+        if (options.onHostIntroSkip?.(targetSec)) {
+          return;
+        }
+        try {
+          video.currentTime = targetSec;
+        } catch {}
+      },
+      onOutroReached: () => {
+        const res = options.onOutroReached?.();
+        if (res?.pauseAndFinish) {
+          try {
+            video.pause();
+          } catch {}
+          controls?.syncState();
+          controls?.showControls(true);
+        }
+      },
+      onStateChange: () => {
+        controls?.syncState();
+      },
+    });
+  }
+
   surround = createSurroundUpmixer({
     video,
     isMseActive: () => !isMp4 && hls !== null,
@@ -885,6 +940,28 @@ export function createHlsPlayer(
     isSurroundActive: () => Boolean(surround?.isEnabled()),
     onToggleSurround: () => {
       surround?.toggle();
+    },
+    isSkipAllowed: () => Boolean(skipSegments) && !options.isGuestLocked?.(),
+    getSkipUiState: () => (skipSegments ? skipSegments.getUiState() : null),
+    onToggleSkipAuto: () => {
+      if (!skipSegments) return;
+      skipSegments.setAutoSkip(!skipSegments.getUiState().autoSkip);
+    },
+    onSetSkipIntroCurrent: () => {
+      skipSegments?.setIntroToCurrent();
+    },
+    onEditSkipIntro: (raw) =>
+      skipSegments ? skipSegments.setIntroTimestamp(raw) : false,
+    onClearSkipIntro: () => {
+      skipSegments?.clearIntro();
+    },
+    onSetSkipOutroCurrent: () => {
+      skipSegments?.setOutroToCurrent();
+    },
+    onEditSkipOutro: (raw) =>
+      skipSegments ? skipSegments.setOutroTimestamp(raw) : false,
+    onClearSkipOutro: () => {
+      skipSegments?.clearOutro();
     },
     isDanmakuAllowed: () =>
       options.isDanmakuAllowed ? options.isDanmakuAllowed() : desktopDanmaku,
@@ -969,7 +1046,21 @@ export function createHlsPlayer(
     checkResolution(video.videoWidth, video.videoHeight);
   };
 
-  video.addEventListener("loadedmetadata", handleVideoDims, { signal });
+  video.addEventListener(
+    "loadedmetadata",
+    () => {
+      handleVideoDims();
+      skipSegments?.onMetadataReady();
+    },
+    { signal }
+  );
+  video.addEventListener(
+    "durationchange",
+    () => {
+      skipSegments?.onMetadataReady();
+    },
+    { signal }
+  );
   video.addEventListener("resize", handleVideoDims, { signal });
   onLangChange(() => {
     if (destroyed) return;
@@ -1024,6 +1115,7 @@ export function createHlsPlayer(
     "timeupdate",
     () => {
       ptsAdDetector?.onTimeUpdate();
+      skipSegments?.onTimeUpdate();
       if (video.currentTime > 0) {
         if (
           initialSeekApplied &&
@@ -1089,6 +1181,10 @@ export function createHlsPlayer(
       resetTrackingSegment();
       ptsAdDetector?.onSeek();
       ptsAdDetector?.onPlaybackStateChange();
+      if (!isAnyProgrammaticSeek()) {
+        options.onClearOutroFinished?.();
+      }
+      skipSegments?.onSeeking();
     },
     { signal }
   );
@@ -1104,6 +1200,8 @@ export function createHlsPlayer(
     "play",
     () => {
       ptsAdDetector?.onPlaybackStateChange();
+      skipSegments?.onPlay();
+      options.onClearOutroFinished?.();
     },
     { signal }
   );
@@ -1470,7 +1568,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "pause",
     () => {
-      if (!destroyed && video.currentTime > 0) {
+      if (!destroyed && video.currentTime > 0 && !skipSegments?.isFinishedAtOutro()) {
         options.onPersistProgress?.(video.currentTime, video.duration || 0);
       }
     },
@@ -1479,7 +1577,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "seeked",
     () => {
-      if (!destroyed && video.currentTime > 0 && !options.isProgrammaticSeek?.()) {
+      if (!destroyed && video.currentTime > 0 && !isAnyProgrammaticSeek()) {
         options.onPersistProgress?.(video.currentTime, video.duration || 0);
       }
     },
@@ -1856,6 +1954,8 @@ export function createHlsPlayer(
       seekPreview = null;
       ptsAdDetector?.destroy();
       ptsAdDetector = null;
+      skipSegments?.destroy();
+      skipSegments = null;
       surround?.destroy();
       surround = null;
       upscaler?.destroy();

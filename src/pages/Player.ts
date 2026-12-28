@@ -576,6 +576,7 @@ export function mount(
   let hostSeekInFlight = false;
   let activeHostHoldSeq: number | null = null;
   let suppressNextHostPauseBroadcast = false;
+  let finishedAtOutro = false;
   let lastAckedHoldSeq = -1;
   let detachHostReadyWaiter: (() => void) | null = null;
   let detachGuestReadyWaiter: (() => void) | null = null;
@@ -1777,7 +1778,7 @@ export function mount(
     }
   }
 
-  function attachHostReadyWaiter(holdSeq: number) {
+  function attachHostReadyWaiter(holdSeq: number, targetTime?: number) {
     if (detachHostReadyWaiter) {
       detachHostReadyWaiter();
       detachHostReadyWaiter = null;
@@ -1795,7 +1796,10 @@ export function mount(
         }
         return;
       }
-      if (videoEl.readyState >= 3) {
+      const atTarget =
+        targetTime === undefined ||
+        Math.abs((videoEl.currentTime || 0) - targetTime) <= 2.5;
+      if (videoEl.readyState >= 3 && atTarget) {
         if (detachHostReadyWaiter) {
           detachHostReadyWaiter();
           detachHostReadyWaiter = null;
@@ -1840,7 +1844,7 @@ export function mount(
     if (holdSeq !== null) {
       activeHostHoldSeq = holdSeq;
       hlsController.setSyncHoldBanner(true);
-      attachHostReadyWaiter(holdSeq);
+      attachHostReadyWaiter(holdSeq, seekTimeOverride);
     }
     return holdSeq;
   }
@@ -2325,6 +2329,7 @@ export function mount(
     }
     retrySeq++;
     resumeSeq++;
+    finishedAtOutro = false;
     suppressNextHostPauseBroadcast = false;
     playbackError = false;
     midPlaybackError = false;
@@ -2908,13 +2913,21 @@ export function mount(
   function savePlaybackProgress(
     currentTime: number,
     duration: number,
-    syncImmediately = false
+    syncImmediately = false,
+    forceFinished = false
   ) {
-    if (!details || !isPlaying || currentTime <= 0) return;
+    if (!details || !isPlaying || (!forceFinished && currentTime <= 0)) return;
+    if (!forceFinished && finishedAtOutro) {
+      if (syncImmediately) {
+        flushHistoryProgressSync(false);
+      }
+      return;
+    }
     const derived = getDerivedState();
     if (!derived.activeServer) return;
     const epKey = `${derived.activeServer.sourceId}|${derived.activeServerSafeSeasonIdx}|${derived.activeEpisodeIndexClamped}`;
     if (
+      !forceFinished &&
       epKey === lastPersistedPlaybackKey &&
       Math.abs(currentTime - lastPersistedPlaybackTime) < 2
     ) {
@@ -2924,10 +2937,12 @@ export function mount(
       return;
     }
     lastPersistedPlaybackKey = epKey;
-    lastPersistedPlaybackTime = currentTime;
-    lastSaveTime = Date.now();
     const persistedTime =
-      duration > 60 && currentTime >= duration - 10 ? 0 : currentTime;
+      forceFinished || (duration > 60 && currentTime >= duration - 10)
+        ? 0
+        : currentTime;
+    lastPersistedPlaybackTime = persistedTime;
+    lastSaveTime = Date.now();
     const epLabel = formatEpisodeLabel(
       derived.activeEpisodeObj?.name || "",
       derived.activeEpisodeIndexClamped
@@ -2958,6 +2973,10 @@ export function mount(
   }
 
   function flushCurrentPlayback(useKeepalive = false) {
+    if (finishedAtOutro) {
+      flushHistoryProgressSync(useKeepalive);
+      return;
+    }
     const videoEl = hlsController?.getVideoElement();
     const t =
       videoEl && videoEl.currentTime > 0 ? videoEl.currentTime : currentVideoTime;
@@ -3362,6 +3381,47 @@ export function mount(
         isWatchPartyActive: () => watchParty.isActive(),
         onSendReaction: (reactId) => {
           watchParty.sendReaction(reactId);
+        },
+        skipContext:
+          type === "tv"
+            ? {
+                showId: id,
+                seasonNumber: derived.activeServerSeasonGroup?.seasonNumber ?? 1,
+              }
+            : null,
+        onHostIntroSkip: (targetSec) => {
+          lastHostPlayTime = targetSec;
+          currentVideoTime = targetSec;
+          if (
+            watchParty.isHost() &&
+            activeHostHoldSeq !== null &&
+            watchParty.getSnapshot().peerCount > 1 &&
+            hlsController
+          ) {
+            try {
+              hlsController.getVideoElement().currentTime = targetSec;
+            } catch {}
+            startHostReadyHold("media", targetSec);
+            return true;
+          }
+          return false;
+        },
+        onOutroReached: () => {
+          if (watchParty.isGuest()) {
+            return { advance: false, pauseAndFinish: false };
+          }
+          if (autoNextEnabled && getNextEpisodeTarget() !== null) {
+            finishedAtOutro = true;
+            advanceToNextEpisode(true);
+            return { advance: true, pauseAndFinish: false };
+          }
+          finishedAtOutro = true;
+          const dur = hlsController?.getVideoElement().duration || 0;
+          savePlaybackProgress(0, dur, true, true);
+          return { advance: false, pauseAndFinish: true };
+        },
+        onClearOutroFinished: () => {
+          finishedAtOutro = false;
         },
         getDisplayPlaybackRate: () => {
           if (watchParty.isGuest()) {
