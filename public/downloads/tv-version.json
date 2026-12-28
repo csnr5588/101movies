@@ -1,7 +1,7 @@
 {
   "versionCode": 5,
   "versionName": "1.0.4",
-  "url": "https://101movies.cc/downloads/101movies-tv.apk",
+  "url": "https://101movies.cc/downloads/101movies-tv.apk?v=5",
   "fallbackUrl": "https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk",
   "noteZh": "修复全屏播放时控制栏/系统状态栏偶发不自动隐藏的问题。",
   "noteEn": "Fixed fullscreen control bar and system status bar occasionally staying visible."

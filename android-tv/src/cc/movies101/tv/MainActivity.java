@@ -1527,6 +1527,9 @@ public class MainActivity extends Activity {
         }
         for (File f : files) {
             if (f != null && f.isFile()) {
+                if ("101movies-tv-update.apk".equals(f.getName()) && verifyDownloadedApk(f, 0)) {
+                    continue;
+                }
                 try {
                     //noinspection ResultOfMethodCallIgnored
                     f.delete();
@@ -1783,8 +1786,67 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String withUpdateCacheBuster(String rawUrl, int versionCode) {
+        if (versionCode <= 0 || rawUrl == null || rawUrl.trim().isEmpty()) {
+            return rawUrl;
+        }
+        try {
+            Uri uri = Uri.parse(rawUrl.trim());
+            String host = uri.getHost();
+            if (host == null) {
+                return rawUrl;
+            }
+            String lower = host.toLowerCase(Locale.ROOT);
+            boolean isFirstPartyHost = "101movies.cc".equals(lower)
+                    || "www.101movies.cc".equals(lower)
+                    || "101movies.pages.dev".equals(lower)
+                    || "101movies-backup.pages.dev".equals(lower);
+            if (!isFirstPartyHost) {
+                return rawUrl;
+            }
+            String query = uri.getQuery();
+            if (query != null && (query.equals("v") || query.startsWith("v=") || query.contains("&v="))) {
+                return rawUrl;
+            }
+            return rawUrl.trim() + (rawUrl.contains("?") ? "&v=" : "?v=") + versionCode;
+        } catch (Exception ignored) {
+            return rawUrl;
+        }
+    }
+
+    private void ensureLegacyInstallerReadable(File targetApk) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N || targetApk == null) {
+            return;
+        }
+        File cacheDir = getCacheDir();
+        if (cacheDir == null) {
+            return;
+        }
+        File parent = targetApk.getParentFile();
+        if (parent != null && parent.getAbsolutePath().startsWith(cacheDir.getAbsolutePath())) {
+            File dataDir = cacheDir.getParentFile();
+            if (dataDir != null) {
+                //noinspection ResultOfMethodCallIgnored
+                dataDir.setExecutable(true, false);
+            }
+            //noinspection ResultOfMethodCallIgnored
+            cacheDir.setExecutable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            parent.setExecutable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            parent.setReadable(true, false);
+            //noinspection ResultOfMethodCallIgnored
+            targetApk.setReadable(true, false);
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private boolean verifyDownloadedApk(File apkFile) {
+        return verifyDownloadedApk(apkFile, 0);
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean verifyDownloadedApk(File apkFile, int minExpectedVersionCode) {
         if (apkFile == null || !apkFile.isFile()) {
             return false;
         }
@@ -1800,7 +1862,10 @@ public class MainActivity extends Activity {
             if (pkg == null || !getPackageName().equals(pkg.packageName)) {
                 return false;
             }
-            return pkg.versionCode > getInstalledVersionCode();
+            if (pkg.versionCode <= getInstalledVersionCode()) {
+                return false;
+            }
+            return minExpectedVersionCode <= 0 || pkg.versionCode >= minExpectedVersionCode;
         } catch (Exception ignored) {
             return false;
         }
@@ -1812,6 +1877,7 @@ public class MainActivity extends Activity {
         }
         final boolean zh = isZhLocale();
         final int myGen = ++updateDownloadGen;
+        final int expectedVersionCode = pendingUpdateVersionCode;
         updateDownloading = true;
         resetUpdateButtonsState(true);
         updateStatusView.setText(zh ? "正在准备下载..." : "Preparing download...");
@@ -1819,26 +1885,50 @@ public class MainActivity extends Activity {
             updateLaterButton.requestFocus();
         }
 
-        final String primaryUrl = pendingUpdateUrl;
-        final String fallbackUrl = pendingUpdateFallbackUrl;
+        final String primaryUrl = withUpdateCacheBuster(pendingUpdateUrl, expectedVersionCode);
+        final String fallbackUrl = withUpdateCacheBuster(pendingUpdateFallbackUrl, expectedVersionCode);
 
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
                 File targetApk = resolveUpdateApkTarget();
-                File tmpFile = new File(targetApk.getParentFile(), targetApk.getName() + ".tmp." + myGen);
+                if (targetApk.isFile() && verifyDownloadedApk(targetApk, expectedVersionCode)) {
+                    ensureLegacyInstallerReadable(targetApk);
+                    final File readyApk = targetApk;
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!isActivityAlive() || updateDownloadGen != myGen) return;
+                            updateDownloading = false;
+                            resetUpdateButtonsState(false);
+                            updateStatusView.setText(zh ? "下载完成，正在打开安装..." : "Download complete. Launching installer...");
+                            proceedToInstallApk(readyApk);
+                        }
+                    });
+                    return;
+                }
+
+                File tmpFile = new File(targetApk.getParentFile(), "tmp-" + myGen + "-" + targetApk.getName());
                 String[] urls = (fallbackUrl != null && !fallbackUrl.isEmpty())
                         ? new String[]{primaryUrl, fallbackUrl}
                         : new String[]{primaryUrl};
 
                 boolean success = false;
+                boolean downloadedAny = false;
                 for (String candidate : urls) {
                     if (updateDownloadGen != myGen) {
                         break;
                     }
+                    if (tmpFile.exists()) {
+                        //noinspection ResultOfMethodCallIgnored
+                        tmpFile.delete();
+                    }
                     if (downloadApkToFile(candidate, tmpFile, myGen, zh)) {
-                        success = true;
-                        break;
+                        downloadedAny = true;
+                        if (verifyDownloadedApk(tmpFile, expectedVersionCode)) {
+                            success = true;
+                            break;
+                        }
                     }
                     if (tmpFile.exists()) {
                         //noinspection ResultOfMethodCallIgnored
@@ -1855,15 +1945,16 @@ public class MainActivity extends Activity {
                 }
 
                 if (!success) {
+                    final boolean verificationFailed = downloadedAny;
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
                             if (!isActivityAlive() || updateDownloadGen != myGen) return;
                             updateDownloading = false;
                             resetUpdateButtonsState(false);
-                            updateStatusView.setText(zh
-                                    ? "下载失败，请检查网络后重试。"
-                                    : "Download failed. Please retry.");
+                            updateStatusView.setText(verificationFailed
+                                    ? (zh ? "安装包校验失败，请重试。" : "APK verification failed. Please retry.")
+                                    : (zh ? "下载失败，请检查网络后重试。" : "Download failed. Please retry."));
                             if (updateNowButton != null) {
                                 updateNowButton.requestFocus();
                             }
@@ -1877,7 +1968,7 @@ public class MainActivity extends Activity {
                     targetApk.delete();
                 }
                 boolean renamed = tmpFile.renameTo(targetApk);
-                if (!renamed || !verifyDownloadedApk(targetApk)) {
+                if (!renamed || !verifyDownloadedApk(targetApk, expectedVersionCode)) {
                     if (tmpFile.exists()) {
                         //noinspection ResultOfMethodCallIgnored
                         tmpFile.delete();
@@ -1903,17 +1994,7 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-                    File parent = targetApk.getParentFile();
-                    if (parent != null && parent.getAbsolutePath().startsWith(getCacheDir().getAbsolutePath())) {
-                        //noinspection ResultOfMethodCallIgnored
-                        parent.setExecutable(true, false);
-                        //noinspection ResultOfMethodCallIgnored
-                        parent.setReadable(true, false);
-                        //noinspection ResultOfMethodCallIgnored
-                        targetApk.setReadable(true, false);
-                    }
-                }
+                ensureLegacyInstallerReadable(targetApk);
 
                 final File verifiedApk = targetApk;
                 mainHandler.post(new Runnable() {
@@ -1990,7 +2071,13 @@ public class MainActivity extends Activity {
                 }
             }
             out.flush();
-            return total >= MIN_APK_BYTES;
+            if (total < MIN_APK_BYTES) {
+                return false;
+            }
+            if (contentLength > 0 && total != contentLength) {
+                return false;
+            }
+            return true;
         } catch (Exception ignored) {
             return false;
         } finally {
