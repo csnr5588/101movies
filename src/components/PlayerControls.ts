@@ -2,7 +2,11 @@ import { isZh, onLangChange, t } from "../i18n";
 import { icons } from "../icons";
 import { safePlay } from "../utils";
 import type { SeekPreviewState } from "./SeekPreview";
-import { formatSkipTime, type SkipUiState } from "./SkipSegments";
+import {
+  formatSkipTime,
+  getEffectivePlaybackZones,
+  type SkipUiState,
+} from "./SkipSegments";
 
 export interface PlayerControlsOptions {
   container: HTMLElement;
@@ -512,10 +516,31 @@ export function createPlayerControls(
       { signal }
     );
 
+    const clearInvalid = () => {
+      inputEl.classList.remove("is-invalid");
+      if (kind === "intro" && skipIntroInvalidTimer) {
+        clearTimeout(skipIntroInvalidTimer);
+        skipIntroInvalidTimer = null;
+      } else if (kind === "outro" && skipOutroInvalidTimer) {
+        clearTimeout(skipOutroInvalidTimer);
+        skipOutroInvalidTimer = null;
+      }
+    };
+
+    const revertInput = () => {
+      if (document.activeElement === inputEl) {
+        if (kind === "intro") skipIntroInputReverting = true;
+        else skipOutroInputReverting = true;
+      }
+      clearInvalid();
+      inputEl.value = getFormattedSaved();
+    };
+
     setBtn.addEventListener(
       "click",
       (e) => {
         e.stopPropagation();
+        clearInvalid();
         if (kind === "intro") options.onSetSkipIntroCurrent?.();
         else options.onSetSkipOutroCurrent?.();
         syncSkipControls();
@@ -530,6 +555,7 @@ export function createPlayerControls(
       "click",
       (e) => {
         e.stopPropagation();
+        clearInvalid();
         if (kind === "intro") options.onClearSkipIntro?.();
         else options.onClearSkipOutro?.();
         syncSkipControls();
@@ -540,7 +566,7 @@ export function createPlayerControls(
       { signal }
     );
 
-    return { rowEl, labelEl, setBtn, inputEl, clearBtn };
+    return { rowEl, labelEl, setBtn, inputEl, clearBtn, revertInput };
   };
 
   const skipIntroRow = buildSkipMarkerRow("intro");
@@ -879,8 +905,12 @@ export function createPlayerControls(
     }
   };
 
-  const closeSkipMenu = (restoreFocus = false) => {
+  const closeSkipMenu = (restoreFocus = false, revertInputs = false) => {
     if (!skipMenuOpen) return;
+    if (revertInputs) {
+      skipIntroRow.revertInput();
+      skipOutroRow.revertInput();
+    }
     const hadFocusInMenu = Boolean(
       restoreFocus && document.activeElement && skipMenuEl.contains(document.activeElement)
     );
@@ -996,8 +1026,9 @@ export function createPlayerControls(
     const skipAllowed = Boolean(options.isSkipAllowed?.()) && !guestLocked;
     const skipSt = skipAllowed ? options.getSkipUiState?.() : null;
     if (skipSt && dur > 0) {
-      if (skipSt.introEndSec !== null && skipSt.introEndSec > 0 && skipSt.introEndSec < dur * 0.5) {
-        const introPct = Math.max(0, Math.min(100, (skipSt.introEndSec / dur) * 100));
+      const zones = getEffectivePlaybackZones(dur, skipSt);
+      if (zones.introEndSec !== null) {
+        const introPct = Math.max(0, Math.min(100, (zones.introEndSec / dur) * 100));
         progressSkipIntro.style.left = "0%";
         progressSkipIntro.style.width = `${introPct}%`;
         progressSkipIntro.classList.toggle("is-dimmed", !skipSt.autoSkip);
@@ -1005,13 +1036,8 @@ export function createPlayerControls(
       } else {
         progressSkipIntro.hidden = true;
       }
-      if (
-        skipSt.outroStartSec !== null &&
-        skipSt.outroRemainSec !== null &&
-        skipSt.outroRemainSec < dur * 0.5 &&
-        skipSt.outroStartSec < dur
-      ) {
-        const startPct = Math.max(0, Math.min(100, (skipSt.outroStartSec / dur) * 100));
+      if (zones.outroStartSec !== null) {
+        const startPct = Math.max(0, Math.min(100, (zones.outroStartSec / dur) * 100));
         progressSkipOutro.style.left = `${startPct}%`;
         progressSkipOutro.style.width = `${Math.max(0, 100 - startPct)}%`;
         progressSkipOutro.classList.toggle("is-dimmed", !skipSt.autoSkip);
@@ -1914,7 +1940,7 @@ export function createPlayerControls(
         e.preventDefault();
         e.stopImmediatePropagation();
         if (menuOpen) closeMenu(true);
-        if (skipMenuOpen) closeSkipMenu(true);
+        if (skipMenuOpen) closeSkipMenu(true, true);
         if (reactMenuOpen) closeReactMenu();
         return;
       }

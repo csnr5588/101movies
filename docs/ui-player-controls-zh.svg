@@ -50,27 +50,35 @@
       <circle cx="174" cy="68" r="2.5" fill="#ffffff"/>
     </g>
 
-    <!-- Callout 2: Danmaku -->
+    <!-- Callout 2: Skip Intro & Outro -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
-      <text x="434" y="130" fill="#ffffff" font-size="13" font-weight="600">弹幕</text>
-      <text x="434" y="147" fill="#a1a1aa" font-size="11">电脑端 · 中文界面</text>
-      <path d="M472 126 H568 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <text x="420" y="150" fill="#ffffff" font-size="13" font-weight="600">跳过片头片尾</text>
+      <text x="420" y="166" fill="#a1a1aa" font-size="11">按季记录 · 自动跳过</text>
+      <path d="M506 146 H568 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
       <circle cx="568" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
-    <!-- Callout 3: AI Enhance -->
+    <!-- Callout 3: Danmaku -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
-      <text x="454" y="76" fill="#ffffff" font-size="13" font-weight="600">AI 画质增强</text>
-      <text x="454" y="93" fill="#a1a1aa" font-size="11">2× 超分 · 去色带 · 自动 HDR</text>
-      <path d="M538 72 H656 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <text x="434" y="110" fill="#ffffff" font-size="13" font-weight="600">弹幕</text>
+      <text x="434" y="126" fill="#a1a1aa" font-size="11">电脑端 · 中文界面</text>
+      <path d="M470 106 H612 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <circle cx="612" cy="200" r="2.5" fill="#ffffff"/>
+    </g>
+
+    <!-- Callout 4: AI Enhance -->
+    <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
+      <text x="454" y="70" fill="#ffffff" font-size="13" font-weight="600">AI 画质增强</text>
+      <text x="454" y="86" fill="#a1a1aa" font-size="11">2× 超分 · 去色带 · 自动 HDR</text>
+      <path d="M536 66 H656 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
       <circle cx="656" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
-    <!-- Callout 4: 5.1 / 7.1 Surround -->
+    <!-- Callout 5: 5.1 / 7.1 Surround -->
     <g font-family="-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif">
-      <text x="630" y="34" fill="#ffffff" font-size="13" font-weight="600">5.1 / 7.1 环绕声</text>
-      <text x="630" y="51" fill="#a1a1aa" font-size="11">原生 Web Audio · 电脑端</text>
-      <path d="M700 58 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
+      <text x="628" y="32" fill="#ffffff" font-size="13" font-weight="600">5.1 / 7.1 环绕声</text>
+      <text x="628" y="48" fill="#a1a1aa" font-size="11">原生 Web Audio · 电脑端</text>
+      <path d="M700 54 V200" stroke="rgba(255,255,255,0.38)" stroke-width="1" stroke-dasharray="2.5 2.5" fill="none"/>
       <circle cx="700" cy="200" r="2.5" fill="#ffffff"/>
     </g>
 
@@ -99,6 +107,8 @@
     <rect x="28" y="188" width="784" height="4" rx="2" fill="rgba(255,255,255,0.22)"/>
     <rect x="28" y="188" width="462" height="4" rx="2" fill="rgba(255,255,255,0.38)"/>
     <rect x="28" y="188" width="264" height="4" rx="2" fill="#ffffff"/>
+    <rect x="28" y="188" width="44" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
+    <rect x="748" y="188" width="64" height="4" rx="2" fill="rgba(250,204,21,0.88)"/>
     <circle cx="292" cy="190" r="6" fill="#ffffff"/>
 
     <!-- Bottom Control Row: Left Side -->
@@ -126,17 +136,24 @@
       <tspan fill="rgba(255,255,255,0.58)"> / 48:20 · 9:14PM 结束</tspan>
     </text>
 
-    <!-- Bottom Control Row: Right Side (6 items — Danmaku shown on ZH UI) -->
+    <!-- Bottom Control Row: Right Side (7 items — Speed / Skip / Danmaku / AI / 5.1 / PiP / Fullscreen) -->
+    <!-- Speed 1x (inactive frameless) -->
+    <text x="524" y="226.5" text-anchor="middle" fill="#ffffff" opacity="0.92" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">1x</text>
+
+    <!-- Skip Intro / Outro (active solid white circle) -->
+    <circle cx="568" cy="222" r="17" fill="#ffffff"/>
+    <g transform="translate(558 212) scale(0.833333)" fill="none" stroke="#000000" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 6 6 6-6 6"/>
+      <path d="m13 6 6 6-6 6"/>
+    </g>
+
     <!-- Danmaku (inactive frameless) -->
-    <g transform="translate(558 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <g transform="translate(602 212) scale(0.833333)" fill="none" stroke="#ffffff" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
       <rect width="20" height="15" x="2" y="4.5" rx="2.5"/>
       <path d="M6 9h5"/>
       <path d="M14 9h4"/>
       <path d="M8 12.5h6"/>
     </g>
-
-    <!-- Speed 1x (inactive frameless) -->
-    <text x="612" y="226.5" text-anchor="middle" fill="#ffffff" opacity="0.92" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" font-weight="600">1x</text>
 
     <!-- AI Enhance (active solid white circle) -->
     <circle cx="656" cy="222" r="17" fill="#ffffff"/>

@@ -506,6 +506,15 @@ export function createHlsPlayer(
   let playbackGen = 0;
   let pendingSeek = options.initialTime ?? 0;
   let initialSeekApplied = false;
+  let initialSeekInFlight = false;
+  let initialSeekTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearInitialSeekInFlight = () => {
+    initialSeekInFlight = false;
+    if (initialSeekTimer !== null) {
+      clearTimeout(initialSeekTimer);
+      initialSeekTimer = null;
+    }
+  };
   let autoplayMutedGuard = false;
   let guestAutoplayBannerEl: HTMLButtonElement | null = null;
   let guestAutoplayBannerMode: "none" | "unmute" | "sync-unmute" = "none";
@@ -880,6 +889,7 @@ export function createHlsPlayer(
       options.isProgrammaticSeek?.() ||
         ptsAdDetector?.isInternalSkip() ||
         skipSegments?.isInternalSkip() ||
+        initialSeekInFlight ||
         (pendingSeek > 0 && !initialSeekApplied)
     );
 
@@ -894,6 +904,7 @@ export function createHlsPlayer(
         Boolean(
           options.isProgrammaticSeek?.() ||
             ptsAdDetector?.isInternalSkip() ||
+            initialSeekInFlight ||
             (pendingSeek > 0 && !initialSeekApplied)
         ),
       onIntroSkip: (targetSec) => {
@@ -997,9 +1008,16 @@ export function createHlsPlayer(
     if (pendingSeek > 0 && !initialSeekApplied) {
       initialSeekApplied = true;
       if (Math.abs(video.currentTime - pendingSeek) > 2) {
+        clearInitialSeekInFlight();
+        initialSeekInFlight = true;
+        initialSeekTimer = setTimeout(clearInitialSeekInFlight, 2000);
         try {
           video.currentTime = pendingSeek;
-        } catch {}
+        } catch {
+          clearInitialSeekInFlight();
+        }
+      } else {
+        pendingSeek = 0;
       }
     }
     if (initialPausedPending) {
@@ -1105,6 +1123,7 @@ export function createHlsPlayer(
   video.addEventListener(
     "seeked",
     () => {
+      clearInitialSeekInFlight();
       if (initialSeekApplied && pendingSeek > 0) {
         pendingSeek = 0;
       }
@@ -1658,14 +1677,14 @@ export function createHlsPlayer(
         tag === "a" ||
         Boolean(
           activeEl?.closest(
-            ".player-bottom-bar, .back-btn, .episodes-popover, .modal-backdrop, .pctrl-menu, .pctrl-progress"
+            ".player-bottom-bar, .back-btn, .episodes-popover, .modal-backdrop, .pctrl-menu, .pctrl-skip-menu, .pctrl-progress"
           )
         );
       const inPlayerControls = Boolean(
-        activeEl?.closest(".pctrl-menu, .pctrl-bar")
+        activeEl?.closest(".pctrl-menu, .pctrl-skip-menu, .pctrl-bar")
       );
       const onSeekVolOrMenu = Boolean(
-        activeEl?.closest(".pctrl-progress, .pctrl-vol-slider, .pctrl-menu")
+        activeEl?.closest(".pctrl-progress, .pctrl-vol-slider, .pctrl-menu, .pctrl-skip-menu")
       );
       if (
         (!isFullscreenActive &&
@@ -1929,6 +1948,7 @@ export function createHlsPlayer(
       if (destroyed) return;
       destroyed = true;
       playbackGen++;
+      clearInitialSeekInFlight();
       isUpscaleMode = false;
       resumeUpscaleAfterPip = false;
       isContainerFullscreen = false;

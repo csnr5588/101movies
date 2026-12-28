@@ -13,6 +13,7 @@ Minimalist movie, TV, and anime site built with vanilla TypeScript and CSS. Zero
 </p>
 
 * **Seek Preview**: Hover or scrub the progress bar to preview frames on desktop
+* **Skip Intro & Outro**: Set per season intro and outro markers on desktop TV shows with progress bar highlights and auto skip
 * **5.1 / 7.1 Surround**: Multichannel surround sound upmixing on desktop
 * **AI Enhance**: Real time 2× upscaling, debanding, and auto HDR on desktop (HDR on supported Android devices)
 
