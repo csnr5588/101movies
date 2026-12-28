@@ -1,8 +1,8 @@
 {
-  "versionCode": 5,
-  "versionName": "1.0.4",
-  "url": "https://101movies.cc/downloads/101movies-tv.apk?v=5",
-  "fallbackUrl": "https://github.com/dexterchock/101movies/releases/latest/download/101movies-tv.apk",
-  "noteZh": "修复全屏播放时控制栏/系统状态栏偶发不自动隐藏的问题。",
-  "noteEn": "Fixed fullscreen control bar and system status bar occasionally staying visible."
+  "versionCode": 6,
+  "versionName": "1.0.5",
+  "url": "https://101movies.cc/downloads/101movies-tv.apk?v=6",
+  "fallbackUrl": "https://github.com/dexterchock/101movies/releases/download/tv-v1.0.5/101movies-tv.apk",
+  "noteZh": "修复应用内更新校验、断点续装及低版本安卓安装权限问题。",
+  "noteEn": "Hardened in-app updater verification, cached APK reuse, and Android 5-6 installer permissions."
 }
