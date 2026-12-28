@@ -410,7 +410,7 @@ export function createPlayerControls(
     clearBtn.className = "pctrl-skip-clear-btn";
     clearBtn.innerHTML = icons.x("", 12, 2.2);
 
-    actionsEl.append(setBtn, inputEl, clearBtn);
+    actionsEl.append(clearBtn, setBtn, inputEl);
     rowEl.append(labelEl, actionsEl);
 
     const flashInvalid = () => {

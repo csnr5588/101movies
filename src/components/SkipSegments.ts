@@ -13,6 +13,8 @@ export const MAX_PLAYBACK_RATIO = 0.5;
 
 const RESUME_THRESHOLD_SEC = 3;
 const INTERNAL_SKIP_TIMEOUT_MS = 1500;
+const OUTRO_DISARM_MARGIN_SEC = 1.0;
+const OUTRO_REARM_MARGIN_SEC = 1.5;
 
 export interface SeasonSkipMarker {
   introEndSec?: number;
@@ -427,6 +429,12 @@ export function createSkipSegmentsController(
     }
   };
 
+  const isInsideOutro = (ct: number, outroStartSec: number | null): boolean =>
+    outroStartSec !== null && ct >= outroStartSec - OUTRO_DISARM_MARGIN_SEC;
+
+  const isBeforeOutroRearm = (ct: number, outroStartSec: number | null): boolean =>
+    outroStartSec !== null && ct < outroStartSec - OUTRO_REARM_MARGIN_SEC;
+
   const maybeCheckResumeDisarm = (dur: number) => {
     if (resumeDisarmChecked || dur < MIN_PLAYBACK_DURATION_SEC) return;
     resumeDisarmChecked = true;
@@ -435,7 +443,7 @@ export function createSkipSegmentsController(
     if (zones.introEndSec !== null && initialTime < zones.introEndSec + 0.5) {
       introArmed = false;
     }
-    if (zones.outroStartSec !== null && initialTime >= zones.outroStartSec - 0.5) {
+    if (isInsideOutro(initialTime, zones.outroStartSec)) {
       outroArmed = false;
     }
   };
@@ -538,7 +546,9 @@ export function createSkipSegmentsController(
     markers = writeSeasonSkipMarkers(showId, seasonNumber, {
       outroRemainSec: remain,
     });
-    outroArmed = false;
+    const zones = getEffectivePlaybackZones(dur, markers);
+    maybeCheckResumeDisarm(dur);
+    outroArmed = !isInsideOutro(getCurrentTime(), zones.outroStartSec);
     finishedAtOutro = false;
     emitState();
     return true;
@@ -559,12 +569,17 @@ export function createSkipSegmentsController(
       if (!prev && autoSkip) {
         const dur = getDuration();
         const ct = getCurrentTime();
+        maybeCheckResumeDisarm(dur);
         const zones = getEffectivePlaybackZones(dur, markers);
         if (zones.introEndSec !== null && ct < zones.introEndSec) {
           introArmed = false;
         }
-        if (zones.outroStartSec !== null && ct >= zones.outroStartSec - 0.5) {
-          outroArmed = false;
+        if (zones.outroStartSec !== null) {
+          if (isInsideOutro(ct, zones.outroStartSec)) {
+            outroArmed = false;
+          } else if (isBeforeOutroRearm(ct, zones.outroStartSec)) {
+            outroArmed = true;
+          }
         }
       }
       emitState();
@@ -619,6 +634,12 @@ export function createSkipSegmentsController(
       if (dur >= MIN_PLAYBACK_DURATION_SEC) {
         maybeCheckResumeDisarm(dur);
         trySkipIntro();
+        if (!video.seeking && !outroArmed) {
+          const zones = getEffectivePlaybackZones(dur, markers);
+          if (isBeforeOutroRearm(getCurrentTime(), zones.outroStartSec)) {
+            outroArmed = true;
+          }
+        }
         tryTriggerOutro();
       }
     },
@@ -630,13 +651,18 @@ export function createSkipSegmentsController(
       finishedAtOutro = false;
       const dur = getDuration();
       if (dur >= MIN_PLAYBACK_DURATION_SEC) {
+        maybeCheckResumeDisarm(dur);
         const zones = getEffectivePlaybackZones(dur, markers);
         const ct = getCurrentTime();
         if (zones.introEndSec !== null && ct < zones.introEndSec) {
           introArmed = false;
         }
-        if (zones.outroStartSec !== null && ct >= zones.outroStartSec - 1) {
-          outroArmed = false;
+        if (zones.outroStartSec !== null) {
+          if (isInsideOutro(ct, zones.outroStartSec)) {
+            outroArmed = false;
+          } else if (isBeforeOutroRearm(ct, zones.outroStartSec)) {
+            outroArmed = true;
+          }
         }
       }
     },
