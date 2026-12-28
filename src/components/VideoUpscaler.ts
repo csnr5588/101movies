@@ -236,6 +236,7 @@ export function createVideoUpscaler(
   let isOverlayVisible = false;
   let isStarting = false;
   let isRendering = false;
+  let isSwitchingWeights = false;
   let rerenderPending = false;
   let inFlightRender: Promise<void> | null = null;
   let rvfcId: number | null = null;
@@ -293,6 +294,7 @@ export function createVideoUpscaler(
   const teardownSession = () => {
     sessionSeq += 1;
     isStarting = false;
+    isSwitchingWeights = false;
     firstFrameValidated = false;
     consecutiveDirectErrors = 0;
     cancelScheduledFrame();
@@ -375,7 +377,8 @@ export function createVideoUpscaler(
       !enabled ||
       seq !== sessionSeq ||
       !isSessionReady() ||
-      !canvas
+      !canvas ||
+      isSwitchingWeights
     ) {
       return;
     }
@@ -449,28 +452,15 @@ export function createVideoUpscaler(
     } else if (currentEngine && activeHdrPost) {
       const outW = video.videoWidth * 2;
       const outH = video.videoHeight * 2;
-      const upscaledTex = activeHdrPost.ensureOutputTexture(outW, outH);
-      if (!upscaledTex) {
-        isRendering = false;
-        return;
-      }
-      renderPromise = (currentEngine as any)
-        .render(video, { output: upscaledTex })
-        .then(async () => {
-          if (
-            destroyed ||
-            !enabled ||
-            seq !== sessionSeq ||
-            !currentCanvas.isConnected ||
-            activeHdrPost !== hdrPost
-          ) {
-            return;
-          }
-          if (!firstFrameValidated) {
-            const ok = await activeHdrPost.renderValidatedFirstFrame(
-              upscaledTex,
-              style
-            );
+      try {
+        const upscaledTex = activeHdrPost.ensureOutputTexture(outW, outH);
+        if (!upscaledTex) {
+          isRendering = false;
+          return;
+        }
+        renderPromise = (currentEngine as any)
+          .render(video, { output: upscaledTex })
+          .then(async () => {
             if (
               destroyed ||
               !enabled ||
@@ -480,28 +470,49 @@ export function createVideoUpscaler(
             ) {
               return;
             }
-            if (!ok) {
-              handleFatalSessionError(seq);
-              return;
+            if (!firstFrameValidated) {
+              const ok = await activeHdrPost.renderValidatedFirstFrame(
+                upscaledTex,
+                style
+              );
+              if (
+                destroyed ||
+                !enabled ||
+                seq !== sessionSeq ||
+                !currentCanvas.isConnected ||
+                activeHdrPost !== hdrPost
+              ) {
+                return;
+              }
+              if (!ok) {
+                handleFatalSessionError(seq);
+                return;
+              }
+              firstFrameValidated = true;
+            } else {
+              activeHdrPost.render(upscaledTex, style);
             }
-            firstFrameValidated = true;
-          } else {
-            activeHdrPost.render(upscaledTex, style);
-          }
-          if (!currentCanvas.classList.contains("is-ready")) {
-            currentCanvas.classList.add("is-ready");
-          }
-          notifyActive(true);
-        });
+            if (!currentCanvas.classList.contains("is-ready")) {
+              currentCanvas.classList.add("is-ready");
+            }
+            notifyActive(true);
+          });
+      } catch (err) {
+        renderPromise = Promise.reject(err);
+      }
     } else if (currentEngine) {
-      renderPromise = currentEngine.render(video).then(() => {
-        if (!destroyed && enabled && seq === sessionSeq && currentCanvas.isConnected) {
-          if (!currentCanvas.classList.contains("is-ready")) {
-            currentCanvas.classList.add("is-ready");
+      try {
+        renderPromise = currentEngine.render(video).then(() => {
+          if (!destroyed && enabled && seq === sessionSeq && currentCanvas.isConnected) {
+            if (!currentCanvas.classList.contains("is-ready")) {
+              currentCanvas.classList.add("is-ready");
+            }
+            notifyActive(true);
           }
-          notifyActive(true);
-        }
-      });
+        });
+      } catch (err) {
+        renderPromise = Promise.reject(err);
+      }
     } else {
       isRendering = false;
       return;
@@ -552,7 +563,15 @@ export function createVideoUpscaler(
   };
 
   const scheduleNextFrame = (seq: number) => {
-    if (destroyed || !enabled || seq !== sessionSeq || !isSessionReady()) return;
+    if (
+      destroyed ||
+      !enabled ||
+      seq !== sessionSeq ||
+      !isSessionReady() ||
+      isSwitchingWeights
+    ) {
+      return;
+    }
     if (isRendering && !video.paused && !video.ended) return;
     cancelScheduledFrame();
 
@@ -591,10 +610,57 @@ export function createVideoUpscaler(
 
     const seq = ++sessionSeq;
     const activeStyle = style;
+    let needsRestart = false;
     taintReported = false;
     firstFrameValidated = false;
     consecutiveDirectErrors = 0;
     isStarting = true;
+
+    const cleanupLocalResources = (res: {
+      engine?: UpscaleEngine | null;
+      webglCtx?: WebGL2RenderingContext | null;
+      hdrPost?: HdrPostProcessorController | null;
+      gpu?: any;
+      scratchCanvas?: HTMLCanvasElement | null;
+      canvas?: HTMLCanvasElement | null;
+    }) => {
+      if (res.engine) {
+        try {
+          (res.engine as any).context?.context?.unconfigure?.();
+        } catch {}
+        try {
+          (res.engine as any).context?.cleanup?.();
+        } catch {}
+        res.engine.destroy().catch(() => {});
+      }
+      if (res.webglCtx) {
+        try {
+          res.webglCtx.getExtension("WEBGL_lose_context")?.loseContext();
+        } catch {}
+      }
+      if (res.hdrPost) {
+        try {
+          res.hdrPost.destroy();
+        } catch {}
+      }
+      if (res.scratchCanvas) {
+        try {
+          res.scratchCanvas.width = 1;
+          res.scratchCanvas.height = 1;
+        } catch {}
+      }
+      if (res.gpu) {
+        try {
+          res.gpu.destroy?.();
+        } catch {}
+      }
+      if (res.canvas) {
+        try {
+          res.canvas.width = 1;
+          res.canvas.height = 1;
+        } catch {}
+      }
+    };
 
     const onUncapturedError = () => {
       if (!destroyed && seq === sessionSeq && backend === "webgpu") {
@@ -653,6 +719,21 @@ export function createVideoUpscaler(
           handleFatalSessionError(seq);
           return;
         }
+        const latestDesired = resolveDesiredKind();
+        if (latestDesired !== "direct-hdr") {
+          cleanupLocalResources({
+            hdrPost: nextHdrPost,
+            gpu,
+            canvas: nextCanvas,
+          });
+          if (latestDesired === null) {
+            handleFatalSessionError(seq);
+          } else {
+            needsRestart = true;
+          }
+          return;
+        }
+
         gpu.lost
           ?.then(() => {
             if (!destroyed && seq === sessionSeq && backend === "webgpu") {
@@ -695,6 +776,7 @@ export function createVideoUpscaler(
       let nextBackend: "webgpu" | "webgl" | null = null;
       let nextSessionKind: SessionKind | null = null;
       let nextPostMode: PostProcessMode | null = null;
+      let startedWantHdr = false;
 
       if (WebSR) {
         let gpu: Awaited<ReturnType<typeof WebSRType.initWebGPU>> = false;
@@ -723,6 +805,7 @@ export function createVideoUpscaler(
               return;
             }
             const wantHdr = isHdrDisplaySupported();
+            startedWantHdr = wantHdr;
             nextHdrPost = await createHdrPostProcessor(gpu, nextCanvas, {
               mode: wantHdr ? "hdr" : "sdr",
               onUncapturedError,
@@ -817,38 +900,45 @@ export function createVideoUpscaler(
         nextCanvas.className = "player-upscale-canvas";
         nextCanvas.setAttribute("aria-hidden", "true");
 
-        const WebSRWebGL = await loadWebSRWebGL();
-        if (destroyed || !enabled || seq !== sessionSeq || !WebSRWebGL) return;
+        let WebSRWebGL: typeof WebSRWebGLType | null = null;
+        try {
+          WebSRWebGL = await loadWebSRWebGL();
+        } catch {
+          WebSRWebGL = null;
+        }
+        if (destroyed || !enabled || seq !== sessionSeq) return;
 
-        const gl = WebSRWebGL.initWebGL(nextCanvas);
-        if (!gl || !WebSRWebGL.supportsNetwork("anime4k/cnn-2x-l", gl)) {
-          if (gl) {
-            try {
-              gl.getExtension("WEBGL_lose_context")?.loseContext();
-            } catch {}
-          }
-        } else {
-          const weights = await loadWeights(
-            `/upscaler/weights/cnn-2x-l-${activeStyle}.json`
-          );
-          if (destroyed || !enabled || seq !== sessionSeq) {
-            try {
-              gl.getExtension("WEBGL_lose_context")?.loseContext();
-            } catch {}
-            return;
-          }
+        if (WebSRWebGL) {
+          const gl = WebSRWebGL.initWebGL(nextCanvas);
+          if (!gl || !WebSRWebGL.supportsNetwork("anime4k/cnn-2x-l", gl)) {
+            if (gl) {
+              try {
+                gl.getExtension("WEBGL_lose_context")?.loseContext();
+              } catch {}
+            }
+          } else {
+            const weights = await loadWeights(
+              `/upscaler/weights/cnn-2x-l-${activeStyle}.json`
+            );
+            if (destroyed || !enabled || seq !== sessionSeq) {
+              try {
+                gl.getExtension("WEBGL_lose_context")?.loseContext();
+              } catch {}
+              return;
+            }
 
-          nextEngine = new WebSRWebGL({
-            canvas: nextCanvas,
-            gl,
-            network_name: "anime4k/cnn-2x-l",
-            weights,
-            tier: { tier: 3, isMobile: false } as any,
-          });
-          nextWebglCtx = gl;
-          nextBackend = "webgl";
-          nextSessionKind = "websr-webgl";
-          nextPostMode = null;
+            nextEngine = new WebSRWebGL({
+              canvas: nextCanvas,
+              gl,
+              network_name: "anime4k/cnn-2x-l",
+              weights,
+              tier: { tier: 3, isMobile: false } as any,
+            });
+            nextWebglCtx = gl;
+            nextBackend = "webgl";
+            nextSessionKind = "websr-webgl";
+            nextPostMode = null;
+          }
         }
       }
 
@@ -860,19 +950,35 @@ export function createVideoUpscaler(
       }
 
       if (destroyed || !enabled || seq !== sessionSeq) {
-        try {
-          (nextEngine as any)?.context?.cleanup?.();
-        } catch {}
-        nextEngine?.destroy().catch(() => {});
-        try {
-          nextWebglCtx?.getExtension("WEBGL_lose_context")?.loseContext();
-        } catch {}
-        try {
-          nextHdrPost?.destroy();
-        } catch {}
-        try {
-          nextGpu?.destroy?.();
-        } catch {}
+        cleanupLocalResources({
+          engine: nextEngine,
+          webglCtx: nextWebglCtx,
+          hdrPost: nextHdrPost,
+          gpu: nextGpu,
+          scratchCanvas: nextScratchCanvas,
+          canvas: nextCanvas,
+        });
+        return;
+      }
+
+      const latestDesired = resolveDesiredKind();
+      const hdrChanged =
+        nextSessionKind === "websr-webgpu" &&
+        isHdrDisplaySupported() !== startedWantHdr;
+      if (latestDesired !== "websr" || hdrChanged) {
+        cleanupLocalResources({
+          engine: nextEngine,
+          webglCtx: nextWebglCtx,
+          hdrPost: nextHdrPost,
+          gpu: nextGpu,
+          scratchCanvas: nextScratchCanvas,
+          canvas: nextCanvas,
+        });
+        if (latestDesired === null) {
+          handleFatalSessionError(seq);
+        } else {
+          needsRestart = true;
+        }
         return;
       }
 
@@ -901,6 +1007,9 @@ export function createVideoUpscaler(
     } finally {
       if (seq === sessionSeq) {
         isStarting = false;
+      }
+      if (needsRestart && !destroyed && enabled && seq === sessionSeq) {
+        evaluatePlaybackState();
       }
     }
   };
@@ -963,9 +1072,31 @@ export function createVideoUpscaler(
     { signal }
   );
   video.addEventListener("ended", cancelScheduledFrame, { signal });
+  video.addEventListener(
+    "emptied",
+    () => {
+      if (destroyed) return;
+      cancelScheduledFrame();
+      canvas?.classList.remove("is-ready");
+      notifyActive(false);
+    },
+    { signal }
+  );
 
   watchHdrDisplayChange((nextIsHdr) => {
-    if (destroyed || !enabled || !isSessionReady() || backend !== "webgpu") return;
+    if (destroyed || !enabled) return;
+    if (isStarting) {
+      if (mode === "android-hdr" && !nextIsHdr) {
+        enabled = false;
+        teardownSession();
+        options.onDisable?.();
+      } else {
+        teardownSession();
+        evaluatePlaybackState();
+      }
+      return;
+    }
+    if (!isSessionReady() || backend !== "webgpu") return;
     if (mode === "android-hdr" || sessionKind === "direct-hdr-webgpu") {
       if (!nextIsHdr) {
         enabled = false;
@@ -993,9 +1124,6 @@ export function createVideoUpscaler(
 
     loadWeights(weightsUrl)
       .then(async (weights) => {
-        if (inFlightRender) {
-          await inFlightRender.catch(() => {});
-        }
         if (
           destroyed ||
           !enabled ||
@@ -1006,16 +1134,55 @@ export function createVideoUpscaler(
         ) {
           return;
         }
-        if (useWebGL) {
-          engine.switchNetwork("anime4k/cnn-2x-l", weights);
-        } else {
-          (
-            engine as {
-              switchNetwork(network: "anime4k/cnn-2x-m", weights: unknown): void;
+        isSwitchingWeights = true;
+        cancelScheduledFrame();
+        let switched = false;
+        try {
+          while (inFlightRender) {
+            await inFlightRender.catch(() => {});
+          }
+          if (
+            destroyed ||
+            !enabled ||
+            seq !== sessionSeq ||
+            !engine ||
+            backend !== activeBackend ||
+            style !== targetStyle
+          ) {
+            return;
+          }
+          try {
+            if (useWebGL) {
+              engine.switchNetwork("anime4k/cnn-2x-l", weights);
+            } else {
+              (
+                engine as {
+                  switchNetwork(network: "anime4k/cnn-2x-m", weights: unknown): void;
+                }
+              ).switchNetwork("anime4k/cnn-2x-m", weights);
             }
-          ).switchNetwork("anime4k/cnn-2x-m", weights);
+            switched = true;
+          } catch {
+            handleFatalSessionError(seq);
+            return;
+          }
+        } finally {
+          if (seq === sessionSeq) {
+            isSwitchingWeights = false;
+          }
         }
-        renderSingleFrame(seq);
+        if (
+          switched &&
+          !destroyed &&
+          enabled &&
+          seq === sessionSeq &&
+          isSessionReady()
+        ) {
+          renderSingleFrame(seq);
+          if (!video.paused && !video.ended && !isRendering) {
+            scheduleNextFrame(seq);
+          }
+        }
       })
       .catch(() => {});
   };

@@ -473,15 +473,19 @@ export function createPlayerControls(
   };
 
   const isPointOverMenu = (clientX: number, clientY: number): boolean => {
-    if (!menuOpen || menuEl.hidden) return false;
-    const rect = menuEl.getBoundingClientRect();
-    return (
-      rect.width > 0 &&
-      clientX >= rect.left &&
-      clientX <= rect.right &&
-      clientY >= rect.top &&
-      clientY <= rect.bottom
-    );
+    const check = (el: HTMLElement) => {
+      const rect = el.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      );
+    };
+    if (menuOpen && !menuEl.hidden && check(menuEl)) return true;
+    if (reactMenuOpen && !reactMenuEl.hidden && check(reactMenuEl)) return true;
+    return false;
   };
 
   const resetPointerState = () => {
@@ -630,6 +634,7 @@ export function createPlayerControls(
 
   const openMenu = (focusFirst = false) => {
     if (menuOpen) return;
+    if (reactMenuOpen) closeReactMenu();
     menuOpen = true;
     syncRightControls();
     menuEl.hidden = false;
@@ -934,6 +939,7 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeReactMenu();
       options.onNextEpisode?.();
       if (e.detail > 0) nextEpBtn.blur();
       showControls(true);
@@ -945,8 +951,9 @@ export function createPlayerControls(
     "click",
     (e) => {
       e.stopPropagation();
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (reactMenuOpen) closeReactMenu();
         return;
       }
       safePlay(video);
@@ -1021,6 +1028,7 @@ export function createPlayerControls(
           : Boolean(options.canUpscale);
       if (!upAllowed) return;
       closeMenu();
+      closeReactMenu();
       options.onToggleUpscale();
       syncState();
       if (e.detail > 0) upscaleBtn.blur();
@@ -1034,6 +1042,7 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeReactMenu();
       options.onToggleSurround?.();
       syncRightControls();
       if (e.detail > 0) surroundBtn.blur();
@@ -1047,6 +1056,7 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeReactMenu();
       options.onTogglePip?.();
       syncRightControls();
       if (e.detail > 0) pipBtn.blur();
@@ -1060,6 +1070,7 @@ export function createPlayerControls(
     (e) => {
       e.stopPropagation();
       closeMenu();
+      closeReactMenu();
       options.onToggleFullscreen();
       syncPlaybackStatusVisual();
       if (e.detail > 0) fsBtn.blur();
@@ -1223,7 +1234,6 @@ export function createPlayerControls(
         progress.releasePointerCapture(e.pointerId);
       }
     } catch {}
-    options.onSeekPreviewCancel?.();
     const dur = getDuration();
     if (dur > 0) {
       try {
@@ -1241,8 +1251,10 @@ export function createPlayerControls(
       lastTouchAt = Date.now();
       pointerOverBar = false;
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     } else if (isRecentTouch() || outsideProgress) {
       progressTooltip.hidden = true;
+      options.onSeekPreviewCancel?.();
     }
     syncState();
     showControls(true);
@@ -1318,8 +1330,9 @@ export function createPlayerControls(
       const dx = Math.abs(e.clientX - touchStartX);
       const dy = Math.abs(e.clientY - touchStartY);
       if (dx >= 14 || dy >= 14) return;
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (reactMenuOpen) closeReactMenu();
         showControls(true);
       } else if (
         container.classList.contains("is-controls-visible") &&
@@ -1345,8 +1358,9 @@ export function createPlayerControls(
     "click",
     (e: MouseEvent) => {
       if (isRecentTouch() || (e as any).pointerType === "touch") return;
-      if (menuOpen || Date.now() - menuDismissedAt < 350) {
+      if (menuOpen || reactMenuOpen || Date.now() - menuDismissedAt < 350) {
         if (menuOpen) closeMenu();
+        if (reactMenuOpen) closeReactMenu();
         return;
       }
       if (singleClickTimer) clearTimeout(singleClickTimer);
@@ -1371,6 +1385,7 @@ export function createPlayerControls(
         singleClickTimer = null;
       }
       if (menuOpen) closeMenu();
+      if (reactMenuOpen) closeReactMenu();
       options.onToggleFullscreen();
     },
     { signal }
@@ -1478,6 +1493,7 @@ export function createPlayerControls(
         reactMenuOpen &&
         !(target && (reactMenuEl.contains(target) || reactToggleBtn.contains(target)))
       ) {
+        menuDismissedAt = Date.now();
         closeReactMenu();
       }
     },

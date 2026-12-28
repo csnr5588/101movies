@@ -814,9 +814,6 @@ export function createHlsPlayer(
           void startPlayback(playbackEstablished);
           return;
         }
-        if (mode === "android-hdr") {
-          writeAndroidHdrSessionPreference(false);
-        }
         disableUpscale();
       },
       onDisable: () => {
@@ -838,7 +835,13 @@ export function createHlsPlayer(
     void probeAndroidHdrEnhanceSupported().then((supported) => {
       if (destroyed || !supported || upscaler) return;
       enhanceMode = "android-hdr";
-      isUpscaleMode = readAndroidHdrSessionPreference();
+      const wantEnabled = readAndroidHdrSessionPreference();
+      if (wantEnabled && isPipActive()) {
+        resumeUpscaleAfterPip = true;
+        isUpscaleMode = false;
+      } else {
+        isUpscaleMode = wantEnabled;
+      }
       mountUpscaler("android-hdr");
       controls?.syncState();
     });
@@ -1544,6 +1547,9 @@ export function createHlsPlayer(
         tag === "select" ||
         activeEl?.isContentEditable
       ) {
+        return;
+      }
+      if (document.querySelector(".modal-backdrop")) {
         return;
       }
       const isFullscreenActive = Boolean(

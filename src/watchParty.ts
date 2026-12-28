@@ -1541,7 +1541,7 @@ class WatchPartyController {
           this.hostHandoffTimer = null;
           if (gen !== this.activeJoinGen) return;
           if (this.role === "guest" && this.hostDisconnected && this.hostPeerId === null) {
-            this.promoteNextHost(droppedHostId, "timeout");
+            this.promoteNextHost(droppedHostId, "timeout", gen);
           }
         }, HOST_HANDOFF_GRACE_MS);
       } else if (hadPeer) {
@@ -1758,7 +1758,7 @@ class WatchPartyController {
       this.explicitHostLeavePeerId = peerId;
       this.peerIds.delete(peerId);
       this.peersMeta.delete(peerId);
-      this.promoteNextHost(peerId, "explicit-leave");
+      this.promoteNextHost(peerId, "explicit-leave", gen);
     });
 
     this.clockQueryAction.onMessage((raw, { peerId }) => {
@@ -1891,7 +1891,11 @@ class WatchPartyController {
     this.emit("role-change");
   }
 
-  private promoteNextHost(departedHostPeerId: string, reason: "explicit-leave" | "timeout"): void {
+  private promoteNextHost(
+    departedHostPeerId: string,
+    reason: "explicit-leave" | "timeout",
+    gen = this.activeJoinGen
+  ): void {
     if (this.hostHandoffTimer !== null) {
       clearTimeout(this.hostHandoffTimer);
       this.hostHandoffTimer = null;
@@ -1984,13 +1988,24 @@ class WatchPartyController {
       this.emit("role-change");
     } else {
       // Do not prematurely bump knownHostEpoch or lock hostPeerId before the winner's hello arrives;
-      // just reset clock offset so the incoming hello triggers a fresh clock sync & handoff notice.
+      // clear current host and arm fallback timer in case the chosen winner never promotes.
+      this.hostPeerId = null;
+      this.hostDisconnected = true;
+      this.connecting = false;
       this.bestRttMs = null;
       this.bestRttAtMs = 0;
       this.clockOffsetMs = 0;
       this.lastAcceptedHostSeq = -1;
       this.lastHardSeekSeq = -1;
       this.lastAppliedRateSeq = -1;
+      this.hostHandoffTimer = setTimeout(() => {
+        this.hostHandoffTimer = null;
+        if (gen !== this.activeJoinGen) return;
+        if (this.role === "guest" && this.hostDisconnected && this.hostPeerId === null) {
+          this.promoteNextHost(winner.peerId, "timeout", gen);
+        }
+      }, HOST_HANDOFF_GRACE_MS);
+      this.emit("peers-change");
     }
   }
 
