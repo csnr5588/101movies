@@ -382,6 +382,7 @@ export function createSkipSegmentsController(
       : 0;
   let introArmed = true;
   let outroArmed = true;
+  let wasGuestLocked = Boolean(options.isGuestLocked?.());
   let resumeDisarmChecked = false;
   let internalSkipInFlight = false;
   let finishedAtOutro = false;
@@ -448,8 +449,32 @@ export function createSkipSegmentsController(
     }
   };
 
+  const syncGuestLock = (): boolean => {
+    const locked = Boolean(options.isGuestLocked?.());
+    if (locked) {
+      wasGuestLocked = true;
+      return true;
+    }
+    if (wasGuestLocked) {
+      wasGuestLocked = false;
+      introArmed = false;
+      const dur = getDuration();
+      if (dur >= MIN_PLAYBACK_DURATION_SEC) {
+        maybeCheckResumeDisarm(dur);
+        const zones = getEffectivePlaybackZones(dur, markers);
+        const ct = getCurrentTime();
+        if (isInsideOutro(ct, zones.outroStartSec)) {
+          outroArmed = false;
+        } else if (isBeforeOutroRearm(ct, zones.outroStartSec)) {
+          outroArmed = true;
+        }
+      }
+    }
+    return false;
+  };
+
   const trySkipIntro = () => {
-    if (destroyed || options.isGuestLocked?.()) return;
+    if (destroyed || syncGuestLock()) return;
     const dur = getDuration();
     if (dur < MIN_PLAYBACK_DURATION_SEC) return;
     maybeCheckResumeDisarm(dur);
@@ -473,7 +498,7 @@ export function createSkipSegmentsController(
   };
 
   const tryTriggerOutro = () => {
-    if (destroyed || options.isGuestLocked?.()) return;
+    if (destroyed || syncGuestLock()) return;
     if (!autoSkip || !outroArmed) return;
     if (video.paused || video.seeking || video.readyState < 2) return;
     const dur = getDuration();
@@ -629,7 +654,7 @@ export function createSkipSegmentsController(
       emitState();
     },
     onTimeUpdate() {
-      if (destroyed) return;
+      if (destroyed || syncGuestLock()) return;
       const dur = getDuration();
       if (dur >= MIN_PLAYBACK_DURATION_SEC) {
         maybeCheckResumeDisarm(dur);
@@ -678,6 +703,7 @@ export function createSkipSegmentsController(
           : 0;
       introArmed = true;
       outroArmed = true;
+      wasGuestLocked = Boolean(options.isGuestLocked?.());
       resumeDisarmChecked = false;
       finishedAtOutro = false;
       markers = readSeasonSkipMarkers(showId, seasonNumber);

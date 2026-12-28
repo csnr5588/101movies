@@ -1799,7 +1799,7 @@ export function mount(
       const atTarget =
         targetTime === undefined ||
         Math.abs((videoEl.currentTime || 0) - targetTime) <= 2.5;
-      if (videoEl.readyState >= 3 && atTarget) {
+      if (!videoEl.seeking && videoEl.readyState >= 3 && atTarget) {
         if (detachHostReadyWaiter) {
           detachHostReadyWaiter();
           detachHostReadyWaiter = null;
@@ -2190,6 +2190,7 @@ export function mount(
     clearGuestReadyWaiter();
     const videoEl = hlsController?.getVideoElement();
     if (!videoEl) return;
+    let seekAttempts = 0;
     const tryAck = () => {
       if (signal.aborted || !watchParty.isGuest()) {
         clearGuestReadyWaiter();
@@ -2200,18 +2201,46 @@ export function mount(
         clearGuestReadyWaiter();
         return;
       }
-      if (videoEl.readyState >= 3 && Math.abs((videoEl.currentTime || 0) - targetTime) <= 2.5) {
+      const dur =
+        Number.isFinite(videoEl.duration) && videoEl.duration > 0
+          ? videoEl.duration
+          : Infinity;
+      const clampedTarget = Math.max(
+        0,
+        dur < Infinity ? Math.min(dur - 0.1, targetTime) : targetTime
+      );
+      if (
+        videoEl.readyState >= 1 &&
+        !videoEl.seeking &&
+        Math.abs((videoEl.currentTime || 0) - clampedTarget) > 2.5
+      ) {
+        if (seekAttempts < 2) {
+          seekAttempts++;
+          markGuestProgrammaticSeek();
+          try {
+            videoEl.currentTime = clampedTarget;
+          } catch {}
+        }
+        return;
+      }
+      if (
+        !videoEl.seeking &&
+        videoEl.readyState >= 3 &&
+        Math.abs((videoEl.currentTime || 0) - clampedTarget) <= 2.5
+      ) {
         lastAckedHoldSeq = holdSeq;
         clearGuestReadyWaiter();
         watchParty.sendGuestReady(holdSeq);
       }
     };
     const cleanup = () => {
+      videoEl.removeEventListener("loadedmetadata", tryAck);
       videoEl.removeEventListener("canplay", tryAck);
       videoEl.removeEventListener("canplaythrough", tryAck);
       videoEl.removeEventListener("seeked", tryAck);
     };
     detachGuestReadyWaiter = cleanup;
+    videoEl.addEventListener("loadedmetadata", tryAck);
     videoEl.addEventListener("canplay", tryAck);
     videoEl.addEventListener("canplaythrough", tryAck);
     videoEl.addEventListener("seeked", tryAck);
