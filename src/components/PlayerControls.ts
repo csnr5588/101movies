@@ -5,6 +5,7 @@ import type { SeekPreviewState } from "./SeekPreview";
 import {
   formatSkipTime,
   getEffectivePlaybackZones,
+  OUTRO_REARM_MARGIN_SEC,
   type SkipUiState,
 } from "./SkipSegments";
 
@@ -781,7 +782,28 @@ export function createPlayerControls(
   const syncEndTimeVisual = () => {
     const dur = getDuration();
     const cur = isDraggingSeek ? dragTime : video.currentTime || 0;
-    const remaining = dur - cur;
+    const guestLocked = Boolean(options.isGuestLocked?.());
+    const skipAllowed = Boolean(options.isSkipAllowed?.()) && !guestLocked;
+    const skipSt = skipAllowed ? options.getSkipUiState?.() : null;
+    if (!isDraggingSeek && skipSt?.isFinishedAtOutro) {
+      timeEndDotEl.hidden = true;
+      timeEndEl.hidden = true;
+      lastEndText = "";
+      return;
+    }
+    let effectiveEnd = dur;
+    if (dur > 0 && skipSt && skipSt.autoSkip) {
+      const zones = getEffectivePlaybackZones(dur, skipSt);
+      if (
+        zones.outroStartSec !== null &&
+        (isDraggingSeek
+          ? cur < zones.outroStartSec - OUTRO_REARM_MARGIN_SEC
+          : skipSt.isOutroArmed && cur < zones.outroStartSec)
+      ) {
+        effectiveEnd = zones.outroStartSec;
+      }
+    }
+    const remaining = effectiveEnd - cur;
     if (dur <= 0 || video.ended || remaining < 1) {
       timeEndDotEl.hidden = true;
       timeEndEl.hidden = true;

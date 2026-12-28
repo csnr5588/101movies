@@ -14,7 +14,7 @@ export const MAX_PLAYBACK_RATIO = 0.5;
 const RESUME_THRESHOLD_SEC = 3;
 const INTERNAL_SKIP_TIMEOUT_MS = 1500;
 const OUTRO_DISARM_MARGIN_SEC = 1.0;
-const OUTRO_REARM_MARGIN_SEC = 1.5;
+export const OUTRO_REARM_MARGIN_SEC = 1.5;
 
 export interface SeasonSkipMarker {
   introEndSec?: number;
@@ -34,6 +34,8 @@ export interface SkipUiState {
   canSetOutro: boolean;
   isButtonActive: boolean;
   hasAnyMarker: boolean;
+  isOutroArmed: boolean;
+  isFinishedAtOutro: boolean;
 }
 
 export interface SkipSegmentsOptions {
@@ -541,6 +543,8 @@ export function createSkipSegmentsController(
       canSetOutro,
       isButtonActive: autoSkip && hasAnyMarker,
       hasAnyMarker,
+      isOutroArmed: outroArmed,
+      isFinishedAtOutro: finishedAtOutro,
     };
   };
 
@@ -673,6 +677,8 @@ export function createSkipSegmentsController(
       if (internalSkipInFlight || options.isProgrammaticSeek?.()) {
         return;
       }
+      const prevOutroArmed = outroArmed;
+      const prevFinished = finishedAtOutro;
       finishedAtOutro = false;
       const dur = getDuration();
       if (dur >= MIN_PLAYBACK_DURATION_SEC) {
@@ -690,10 +696,16 @@ export function createSkipSegmentsController(
           }
         }
       }
+      if (prevOutroArmed !== outroArmed || prevFinished !== finishedAtOutro) {
+        emitState();
+      }
     },
     onPlay() {
       if (destroyed) return;
-      finishedAtOutro = false;
+      if (finishedAtOutro) {
+        finishedAtOutro = false;
+        emitState();
+      }
     },
     reset(newInitialTime: number) {
       clearInternalSkip();
