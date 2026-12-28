@@ -773,6 +773,7 @@ class WatchPartyController {
   private hostPeerId: string | null = null;
   private knownHostToken = "";
   private rejectedPeerIds = new Set<string>();
+  private failedHandoffPeers = new Set<string>();
   private explicitHostLeavePeerId: string | null = null;
   private handoffNotice: WatchPartyHandoffNotice = null;
   private handoffNoticeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1179,6 +1180,7 @@ class WatchPartyController {
     this.peerReactTimestamps.clear();
     this.localReactTimestamps = [];
     this.rejectedPeerIds.clear();
+    this.failedHandoffPeers.clear();
     this.hostPeerId = null;
     this.knownHostToken = "";
     this.hostEpoch = 0;
@@ -1667,6 +1669,7 @@ class WatchPartyController {
           }
           this.hostPeerId = peerId;
           this.hostDisconnected = false;
+          this.failedHandoffPeers.clear();
           this.connecting = false;
           if (this.connectTimeoutTimer !== null) {
             clearTimeout(this.connectTimeoutTimer);
@@ -1872,6 +1875,7 @@ class WatchPartyController {
     this.bestRttMs = null;
     this.bestRttAtMs = 0;
     this.hostDisconnected = false;
+    this.failedHandoffPeers.clear();
     this.connecting = false;
     saveStoredSession({
       roomCode: this.roomCode,
@@ -1900,11 +1904,14 @@ class WatchPartyController {
       clearTimeout(this.hostHandoffTimer);
       this.hostHandoffTimer = null;
     }
+    if (departedHostPeerId) {
+      this.failedHandoffPeers.add(departedHostPeerId);
+    }
     const candidates: Array<{ peerId: string; joinedAt: number }> = [
       { peerId: this.selfPeerId, joinedAt: this.joinedAt },
     ];
     this.peerIds.forEach((pid) => {
-      if (pid === departedHostPeerId) return;
+      if (this.failedHandoffPeers.has(pid)) return;
       const meta = this.peersMeta.get(pid);
       candidates.push({
         peerId: pid,
@@ -1925,6 +1932,7 @@ class WatchPartyController {
       this.hostPeerId = null;
       this.knownHostToken = "";
       this.hostDisconnected = false;
+      this.failedHandoffPeers.clear();
       this.connecting = false;
       this.lastAcceptedHostSeq = -1;
       this.lastHardSeekSeq = -1;

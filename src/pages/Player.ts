@@ -457,12 +457,14 @@ export function mount(
   let loadingSeasonNum: number | null = null;
   let loadSeasonSeq = 0;
   let selectedUnloadedSeasonNum: number | null = null;
-  const pendingSeasonCallbacks = new Map<number, Array<() => void>>();
+  let pendingSeasonSeq = 0;
+  let pendingSeasonCallbacks: Array<() => void> = [];
 
-  function flushSeasonCallbacks(seasonNum: number, callGuestReconcileIfNone: boolean) {
-    const cbs = pendingSeasonCallbacks.get(seasonNum);
-    pendingSeasonCallbacks.delete(seasonNum);
-    if (cbs && cbs.length > 0) {
+  function flushSeasonCallbacks(reqSeq: number, callGuestReconcileIfNone: boolean) {
+    if (pendingSeasonSeq !== reqSeq) return;
+    const cbs = pendingSeasonCallbacks;
+    pendingSeasonCallbacks = [];
+    if (cbs.length > 0) {
       for (let i = 0; i < cbs.length; i++) {
         cbs[i]();
       }
@@ -1219,10 +1221,8 @@ export function mount(
   function loadMissingSeason(targetSeasonNum: number, onDone?: () => void) {
     if (signal.aborted) return;
     if (loadingSeasonNum === targetSeasonNum) {
-      if (onDone) {
-        const list = pendingSeasonCallbacks.get(targetSeasonNum);
-        if (list) list.push(onDone);
-        else pendingSeasonCallbacks.set(targetSeasonNum, [onDone]);
+      if (onDone && pendingSeasonSeq === loadSeasonSeq) {
+        pendingSeasonCallbacks.push(onDone);
       }
       return;
     }
@@ -1246,12 +1246,9 @@ export function mount(
       }
     }
 
-    if (onDone) {
-      const list = pendingSeasonCallbacks.get(targetSeasonNum);
-      if (list) list.push(onDone);
-      else pendingSeasonCallbacks.set(targetSeasonNum, [onDone]);
-    }
     const reqSeq = ++loadSeasonSeq;
+    pendingSeasonSeq = reqSeq;
+    pendingSeasonCallbacks = onDone ? [onDone] : [];
     selectedUnloadedSeasonNum = targetSeasonNum;
     loadingSeasonNum = targetSeasonNum;
     renderActionsRight();
@@ -1266,7 +1263,7 @@ export function mount(
             loadingSeasonNum = null;
             missingSeasonEmpty.add(targetSeasonNum);
             renderActionsRight();
-            flushSeasonCallbacks(targetSeasonNum, false);
+            flushSeasonCallbacks(reqSeq, false);
           }
           return;
         }
@@ -1386,14 +1383,14 @@ export function mount(
         }
         renderServerBar();
         renderActionsRight();
-        flushSeasonCallbacks(targetSeasonNum, true);
+        flushSeasonCallbacks(reqSeq, true);
       })
       .catch(() => {
         if (signal.aborted || reqSeq !== loadSeasonSeq) return;
         loadingSeasonNum = null;
         missingSeasonEmpty.add(targetSeasonNum);
         renderActionsRight();
-        flushSeasonCallbacks(targetSeasonNum, false);
+        flushSeasonCallbacks(reqSeq, false);
       });
   }
 
@@ -5077,7 +5074,8 @@ export function mount(
       activeGuestLeaveModal = null;
       clearHostVideoListeners();
       clearGuestReadyWaiter();
-      pendingSeasonCallbacks.clear();
+      pendingSeasonSeq = 0;
+      pendingSeasonCallbacks = [];
       if (activeHostHoldSeq !== null) {
         activeHostHoldSeq = null;
         watchParty.cancelHostReadyHold();
