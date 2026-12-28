@@ -489,7 +489,7 @@ export function createSkipSegmentsController(
       typeof markers.outroRemainSec === "number" ? markers.outroRemainSec : null;
     const outroStartSec =
       outroRemainSec !== null && dur > 0
-        ? Math.max(0, Math.round(dur - outroRemainSec))
+        ? Math.max(0, Math.floor(dur - outroRemainSec))
         : null;
     const canSetIntro =
       dur >= MIN_PLAYBACK_DURATION_SEC &&
