@@ -63,6 +63,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateException;
 import java.security.cert.CertificateFactory;
@@ -87,8 +88,11 @@ public class MainActivity extends Activity {
 
     private static final String HOME_URL = "https://101movies.cc/";
     private static final String BACKUP_URL = "https://101go.pages.dev/";
-    private static final String UPDATE_MANIFEST_URL = "https://101movies.cc/downloads/tv-version.json";
-    private static final String UPDATE_MANIFEST_FALLBACK_URL = "https://101movies.pages.dev/downloads/tv-version.json";
+    private static final String[] UPDATE_MANIFEST_URLS = new String[]{
+            "https://101movies.cc/downloads/tv-version.json",
+            "https://101movies.pages.dev/downloads/tv-version.json",
+            "https://101go.pages.dev/downloads/tv-version.json"
+    };
     private static final String PREFS_UPDATE = "tv_update_prefs";
     private static final String KEY_SKIPPED_VERSION = "skipped_version_code";
     private static final int REQ_UNKNOWN_APP_SOURCES = 1001;
@@ -112,6 +116,7 @@ public class MainActivity extends Activity {
             "www.101movies.cc",
             "101movies.pages.dev",
             "101movies-backup.pages.dev",
+            "101go.pages.dev",
             "github.com",
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",
@@ -136,8 +141,8 @@ public class MainActivity extends Activity {
     private Button updateSkipButton;
 
     private int pendingUpdateVersionCode = -1;
-    private String pendingUpdateUrl = "";
-    private String pendingUpdateFallbackUrl = "";
+    private List<String> pendingUpdateUrls = new ArrayList<>();
+    private String pendingUpdateSha256 = "";
     private File pendingInstallApkFile;
     private boolean updateCheckScheduled = false;
     private boolean updateDownloading = false;
@@ -375,7 +380,7 @@ public class MainActivity extends Activity {
                 if (!pageLoadFailed && errorOverlay.getVisibility() == View.VISIBLE) {
                     setErrorOverlayVisible(false);
                 }
-                if (errorOverlay.getVisibility() != View.VISIBLE && customView == null && webView != null) {
+                if (errorOverlay.getVisibility() != View.VISIBLE && !isUpdateOverlayVisible() && customView == null && webView != null) {
                     webView.requestFocus();
                 }
             }
@@ -575,9 +580,20 @@ public class MainActivity extends Activity {
         return btn;
     }
 
+    private boolean isUpdateOverlayVisible() {
+        return updateOverlay != null && updateOverlay.getVisibility() == View.VISIBLE;
+    }
+
     private void setErrorOverlayVisible(boolean visible) {
         if (errorOverlay != null) {
             errorOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
+            if (visible) {
+                errorOverlay.setDescendantFocusability(
+                        isUpdateOverlayVisible()
+                                ? ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                                : ViewGroup.FOCUS_AFTER_DESCENDANTS
+                );
+            }
         }
         if (webView != null) {
             if (visible) {
@@ -586,8 +602,10 @@ public class MainActivity extends Activity {
                 webView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             } else {
                 webView.setVisibility(customView == null ? View.VISIBLE : View.INVISIBLE);
-                webView.setFocusable(true);
-                webView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                if (!isUpdateOverlayVisible()) {
+                    webView.setFocusable(true);
+                    webView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+                }
             }
         }
     }
@@ -607,7 +625,9 @@ public class MainActivity extends Activity {
         retryButton.post(new Runnable() {
             @Override
             public void run() {
-                retryButton.requestFocus();
+                if (isActivityAlive() && errorOverlay.getVisibility() == View.VISIBLE && !isUpdateOverlayVisible()) {
+                    retryButton.requestFocus();
+                }
             }
         });
     }
@@ -854,7 +874,7 @@ public class MainActivity extends Activity {
     }
 
     private void triggerBrowsePageStep(boolean next) {
-        if (webView == null || errorOverlay.getVisibility() == View.VISIBLE || customView != null) {
+        if (webView == null || errorOverlay.getVisibility() == View.VISIBLE || isUpdateOverlayVisible() || customView != null) {
             return;
         }
         String dir = next ? "right" : "left";
@@ -1421,6 +1441,9 @@ public class MainActivity extends Activity {
             updateOverlay.setVisibility(visible ? View.VISIBLE : View.GONE);
         }
         if (visible) {
+            if (errorOverlay != null) {
+                errorOverlay.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            }
             if (webView != null) {
                 webView.setFocusable(false);
                 webView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
@@ -1438,6 +1461,9 @@ public class MainActivity extends Activity {
                 });
             }
         } else {
+            if (errorOverlay != null) {
+                errorOverlay.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+            }
             if (errorOverlay != null && errorOverlay.getVisibility() == View.VISIBLE) {
                 if (retryButton != null) {
                     retryButton.post(new Runnable() {
@@ -1658,47 +1684,55 @@ public class MainActivity extends Activity {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                String body = fetchUpdateManifestJson(UPDATE_MANIFEST_URL);
-                if (body == null) {
-                    body = fetchUpdateManifestJson(UPDATE_MANIFEST_FALLBACK_URL);
-                }
-                if (body == null) {
-                    return;
-                }
-                try {
-                    JSONObject json = new JSONObject(body);
-                    final int remoteCode = json.optInt("versionCode", 0);
-                    if (remoteCode <= installedCode || remoteCode == skippedCode) {
-                        return;
+                for (String manifestUrl : UPDATE_MANIFEST_URLS) {
+                    String body = fetchUpdateManifestJson(manifestUrl);
+                    if (body == null) {
+                        continue;
                     }
-                    final String remoteName = json.optString("versionName", String.valueOf(remoteCode)).trim();
-                    String primaryUrl = json.optString("url", "").trim();
-                    String fallbackUrl = json.optString("fallbackUrl", "").trim();
-                    if (!isAllowedUpdateUrl(primaryUrl)) {
-                        primaryUrl = "";
-                    }
-                    if (!isAllowedUpdateUrl(fallbackUrl)) {
-                        fallbackUrl = "";
-                    }
-                    if (primaryUrl.isEmpty() && fallbackUrl.isEmpty()) {
-                        return;
-                    }
-                    final String chosenPrimary = primaryUrl.isEmpty() ? fallbackUrl : primaryUrl;
-                    final String chosenFallback = primaryUrl.isEmpty() || fallbackUrl.equals(primaryUrl) ? "" : fallbackUrl;
-                    final String noteZh = json.optString("noteZh", "").trim();
-                    final String noteEn = json.optString("noteEn", "").trim();
-
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (!isActivityAlive() || customView != null) {
-                                return;
-                            }
-                            showUpdateOverlay(remoteCode, remoteName, chosenPrimary, chosenFallback, noteZh, noteEn);
+                    try {
+                        JSONObject json = new JSONObject(body);
+                        final int remoteCode = json.optInt("versionCode", 0);
+                        if (remoteCode <= 0) {
+                            continue;
                         }
-                    });
-                } catch (Exception ignored) {
-                    // Fail silently on malformed manifest
+                        if (remoteCode <= installedCode || remoteCode == skippedCode) {
+                            return;
+                        }
+                        final String rawSha256 = json.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+                        if (!rawSha256.isEmpty() && !isValidSha256Hex(rawSha256)) {
+                            continue;
+                        }
+                        final List<String> candidateUrls = new ArrayList<>();
+                        String[] rawUrls = new String[]{
+                                json.optString("url", "").trim(),
+                                json.optString("mirrorUrl", "").trim(),
+                                json.optString("fallbackUrl", "").trim()
+                        };
+                        for (String raw : rawUrls) {
+                            if (isAllowedUpdateUrl(raw) && !candidateUrls.contains(raw)) {
+                                candidateUrls.add(raw);
+                            }
+                        }
+                        if (candidateUrls.isEmpty()) {
+                            continue;
+                        }
+                        final String remoteName = json.optString("versionName", String.valueOf(remoteCode)).trim();
+                        final String noteZh = json.optString("noteZh", "").trim();
+                        final String noteEn = json.optString("noteEn", "").trim();
+
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!isActivityAlive() || customView != null) {
+                                    return;
+                                }
+                                showUpdateOverlay(remoteCode, remoteName, candidateUrls, rawSha256, noteZh, noteEn);
+                            }
+                        });
+                        return;
+                    } catch (Exception ignored) {
+                        // Try next manifest host (e.g., ISP/registrar HTML block page)
+                    }
                 }
             }
         }, "tv-update-check");
@@ -1706,11 +1740,11 @@ public class MainActivity extends Activity {
         t.start();
     }
 
-    private void showUpdateOverlay(int versionCode, String versionName, String url, String fallbackUrl, String noteZh, String noteEn) {
+    private void showUpdateOverlay(int versionCode, String versionName, List<String> urls, String sha256, String noteZh, String noteEn) {
         boolean zh = isZhLocale();
         pendingUpdateVersionCode = versionCode;
-        pendingUpdateUrl = url;
-        pendingUpdateFallbackUrl = fallbackUrl;
+        pendingUpdateUrls = new ArrayList<>(urls);
+        pendingUpdateSha256 = sha256 != null ? sha256 : "";
         updateDownloading = false;
         updateDownloadGen++;
 
@@ -1800,7 +1834,8 @@ public class MainActivity extends Activity {
             boolean isFirstPartyHost = "101movies.cc".equals(lower)
                     || "www.101movies.cc".equals(lower)
                     || "101movies.pages.dev".equals(lower)
-                    || "101movies-backup.pages.dev".equals(lower);
+                    || "101movies-backup.pages.dev".equals(lower)
+                    || "101go.pages.dev".equals(lower);
             if (!isFirstPartyHost) {
                 return rawUrl;
             }
@@ -1840,13 +1875,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isValidSha256Hex(String value) {
+        if (value == null || value.length() != 64) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            if (!isHex) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private String computeFileSha256(File file) {
+        FileInputStream fis = null;
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            fis = new FileInputStream(file);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) != -1) {
+                digest.update(buf, 0, n);
+            }
+            byte[] hash = digest.digest();
+            char[] hexChars = "0123456789abcdef".toCharArray();
+            char[] out = new char[hash.length * 2];
+            for (int i = 0; i < hash.length; i++) {
+                int v = hash[i] & 0xFF;
+                out[i * 2] = hexChars[v >>> 4];
+                out[i * 2 + 1] = hexChars[v & 0x0F];
+            }
+            return new String(out);
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (fis != null) {
+                try {
+                    fis.close();
+                } catch (IOException ignored) {}
+            }
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private boolean verifyDownloadedApk(File apkFile) {
-        return verifyDownloadedApk(apkFile, 0);
+        return verifyDownloadedApk(apkFile, 0, "");
     }
 
     @SuppressWarnings("deprecation")
     private boolean verifyDownloadedApk(File apkFile, int minExpectedVersionCode) {
+        return verifyDownloadedApk(apkFile, minExpectedVersionCode, "");
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean verifyDownloadedApk(File apkFile, int minExpectedVersionCode, String expectedSha256) {
         if (apkFile == null || !apkFile.isFile()) {
             return false;
         }
@@ -1856,6 +1940,15 @@ public class MainActivity extends Activity {
         }
         if (!isValidZipHeader(apkFile)) {
             return false;
+        }
+        if (expectedSha256 != null && !expectedSha256.isEmpty()) {
+            if (!isValidSha256Hex(expectedSha256)) {
+                return false;
+            }
+            String actualSha256 = computeFileSha256(apkFile);
+            if (!expectedSha256.equals(actualSha256)) {
+                return false;
+            }
         }
         try {
             PackageInfo pkg = getPackageManager().getPackageArchiveInfo(apkFile.getAbsolutePath(), 0);
@@ -1872,12 +1965,13 @@ public class MainActivity extends Activity {
     }
 
     private void startUpdateDownload() {
-        if (updateDownloading || pendingUpdateUrl == null || pendingUpdateUrl.isEmpty()) {
+        if (updateDownloading || pendingUpdateUrls == null || pendingUpdateUrls.isEmpty()) {
             return;
         }
         final boolean zh = isZhLocale();
         final int myGen = ++updateDownloadGen;
         final int expectedVersionCode = pendingUpdateVersionCode;
+        final String expectedSha256 = pendingUpdateSha256 != null ? pendingUpdateSha256 : "";
         updateDownloading = true;
         resetUpdateButtonsState(true);
         updateStatusView.setText(zh ? "正在准备下载..." : "Preparing download...");
@@ -1885,14 +1979,19 @@ public class MainActivity extends Activity {
             updateLaterButton.requestFocus();
         }
 
-        final String primaryUrl = withUpdateCacheBuster(pendingUpdateUrl, expectedVersionCode);
-        final String fallbackUrl = withUpdateCacheBuster(pendingUpdateFallbackUrl, expectedVersionCode);
+        final List<String> candidateUrls = new ArrayList<>();
+        for (String u : pendingUpdateUrls) {
+            String busted = withUpdateCacheBuster(u, expectedVersionCode);
+            if (busted != null && !busted.isEmpty() && !candidateUrls.contains(busted)) {
+                candidateUrls.add(busted);
+            }
+        }
 
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
                 File targetApk = resolveUpdateApkTarget();
-                if (targetApk.isFile() && verifyDownloadedApk(targetApk, expectedVersionCode)) {
+                if (targetApk.isFile() && verifyDownloadedApk(targetApk, expectedVersionCode, expectedSha256)) {
                     ensureLegacyInstallerReadable(targetApk);
                     final File readyApk = targetApk;
                     mainHandler.post(new Runnable() {
@@ -1909,13 +2008,10 @@ public class MainActivity extends Activity {
                 }
 
                 File tmpFile = new File(targetApk.getParentFile(), "tmp-" + myGen + "-" + targetApk.getName());
-                String[] urls = (fallbackUrl != null && !fallbackUrl.isEmpty())
-                        ? new String[]{primaryUrl, fallbackUrl}
-                        : new String[]{primaryUrl};
 
                 boolean success = false;
                 boolean downloadedAny = false;
-                for (String candidate : urls) {
+                for (String candidate : candidateUrls) {
                     if (updateDownloadGen != myGen) {
                         break;
                     }
@@ -1925,7 +2021,7 @@ public class MainActivity extends Activity {
                     }
                     if (downloadApkToFile(candidate, tmpFile, myGen, zh)) {
                         downloadedAny = true;
-                        if (verifyDownloadedApk(tmpFile, expectedVersionCode)) {
+                        if (verifyDownloadedApk(tmpFile, expectedVersionCode, expectedSha256)) {
                             success = true;
                             break;
                         }
@@ -1968,7 +2064,7 @@ public class MainActivity extends Activity {
                     targetApk.delete();
                 }
                 boolean renamed = tmpFile.renameTo(targetApk);
-                if (!renamed || !verifyDownloadedApk(targetApk, expectedVersionCode)) {
+                if (!renamed || !verifyDownloadedApk(targetApk, expectedVersionCode, expectedSha256)) {
                     if (tmpFile.exists()) {
                         //noinspection ResultOfMethodCallIgnored
                         tmpFile.delete();
