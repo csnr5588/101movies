@@ -8,6 +8,7 @@ import {
   isLocalDevHost,
   isOgApiPath,
   isVodProxyApiPath,
+  resolveSiteDomain,
 } from "../_shared/apiGuard";
 import {
   applyApiCacheHeaders,
@@ -26,20 +27,25 @@ const EDGE_CACHE_VERSION = "v10";
 const REVALIDATION_LOCK_TTL_MS = 20_000;
 const inflightRevalidations = new Map<string, number>();
 
-function isZoneCachedCustomDomain(url: URL): boolean {
+function isZoneCachedCustomDomain(
+  url: URL,
+  env?: Record<string, any>
+): boolean {
   const host = url.hostname.toLowerCase();
-  return host === "101movies.cc" || host === "www.101movies.cc";
+  const domain = resolveSiteDomain(env);
+  return host === domain || host === `www.${domain}`;
 }
 
 function normalizeCacheKeyUrl(
   url: URL,
-  resolveSecretFingerprint = ""
+  resolveSecretFingerprint = "",
+  env?: Record<string, any>
 ): string {
   const normalized = new URL(
     `https://api-cache.101movies.internal${url.pathname}`
   );
   normalized.searchParams.set("__ecv", EDGE_CACHE_VERSION);
-  if (isBackupOrPreviewHost(url)) {
+  if (isBackupOrPreviewHost(url, env)) {
     normalized.searchParams.set("__host", url.hostname.toLowerCase());
   }
   if (resolveSecretFingerprint && url.pathname.includes("/vod/resolve")) {
@@ -254,21 +260,25 @@ export const onRequest: PagesFunction = async (context) => {
   const isOg = isOgApiPath(url.pathname);
   const isVodProxy = isVodProxyApiPath(url.pathname);
 
-  const signingSecret = getVodProxySigningSecret(
-    context.env as Record<string, any>
-  );
+  const env = context.env as Record<string, any>;
+  const signingSecret = getVodProxySigningSecret(env);
 
   let allowedCorsOrigin = url.origin;
   if (!isOg) {
     const requireSignal = isVodProxy || !isLocalDevHost(url);
-    const guard = evaluateSameOriginGuard(context.request, url, requireSignal);
+    const guard = evaluateSameOriginGuard(
+      context.request,
+      url,
+      requireSignal,
+      env
+    );
     if (!guard.allowed) {
       let fallbackOriginAllowed = false;
       if (isVodProxy && context.request.method === "GET") {
         fallbackOriginAllowed = canFallbackToVodProxySignature(
           context.request,
           url,
-          isAllowedOrigin
+          (candidate, reqUrl) => isAllowedOrigin(candidate, reqUrl, env)
         );
       }
       if (!fallbackOriginAllowed) {
@@ -352,7 +362,7 @@ export const onRequest: PagesFunction = async (context) => {
     !url.pathname.includes("/party/");
 
   const bypassCacheRead = url.searchParams.has("_r");
-  const hasZoneSwr = isZoneCachedCustomDomain(url);
+  const hasZoneSwr = isZoneCachedCustomDomain(url, env);
   let hadStaleCacheEntry = false;
   const cache = typeof caches !== "undefined" ? (caches as any).default : null;
   const resolveSecretFingerprint =
@@ -360,7 +370,7 @@ export const onRequest: PagesFunction = async (context) => {
       ? getVodProxySecretFingerprint(signingSecret)
       : "";
   const cacheUrl = isCacheableApiGet
-    ? normalizeCacheKeyUrl(url, resolveSecretFingerprint)
+    ? normalizeCacheKeyUrl(url, resolveSecretFingerprint, env)
     : "";
   const cacheKey = isCacheableApiGet
     ? new Request(cacheUrl, { method: "GET" })

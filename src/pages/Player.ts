@@ -2,6 +2,7 @@ import {
   api,
   prewarmStreamManifests,
 } from "../api";
+import { SITE_ORIGIN } from "../siteConfig";
 import {
   isDesktopDanmakuSupported,
   readDanmakuPreference,
@@ -123,7 +124,7 @@ export function getEpisodeLayoutMode(labels: string[]): EpisodeLayoutMode {
 const DEFAULT_SITE_TITLE = "101Movies";
 const DEFAULT_SITE_DESC =
   "101Movies is a minimalist dark-mode movie web app and media player interface built for desktop, mobile, and Smart TV browsers.";
-const DEFAULT_SITE_IMAGE = "https://101movies.cc/og-image.png?v=5";
+const DEFAULT_SITE_IMAGE = `${SITE_ORIGIN}/og-image.png?v=5`;
 
 function formatPlaybackTime(seconds?: number): string {
   if (!seconds || !Number.isFinite(seconds) || seconds < 1) return "0:00";
@@ -1144,7 +1145,7 @@ export function mount(
       "content",
       "101Movies - Minimalist Movie Web App"
     );
-    setHeadMeta('meta[property="og:url"]', "content", "https://101movies.cc/");
+    setHeadMeta('meta[property="og:url"]', "content", `${SITE_ORIGIN}/`);
     setHeadMeta('meta[name="twitter:title"]', "content", DEFAULT_SITE_TITLE);
     setHeadMeta('meta[name="twitter:description"]', "content", DEFAULT_SITE_DESC);
     setHeadMeta('meta[name="twitter:image"]', "content", DEFAULT_SITE_IMAGE);
