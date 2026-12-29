@@ -31,7 +31,7 @@ const STATS_QUERY = `query($zoneTag: string!, $since: Date!, $until: Date!, $dtS
           datetime_geq: $dtSince,
           datetime_lt: $dtUntil,
           requestSource: "eyeball",
-          clientRequestHTTPMethodName: "GET",
+          clientRequestHttpMethodName: "GET",
           edgeResponseStatus: 200,
           edgeResponseContentTypeName: "html",
           verifiedBotCategory: "",
@@ -41,6 +41,21 @@ const STATS_QUERY = `query($zoneTag: string!, $since: Date!, $until: Date!, $dtS
             { clientRequestPath_notlike: "/api/%" },
             { clientRequestPath_notlike: "/assets/%" }
           ]
+        }
+      ) {
+        count
+      }
+      spaViews: httpRequestsAdaptiveGroups(
+        limit: 1,
+        filter: {
+          datetime_geq: $dtSince,
+          datetime_lt: $dtUntil,
+          requestSource: "eyeball",
+          clientRequestHttpMethodName: "GET",
+          edgeResponseStatus: 200,
+          clientRequestPath: "/s/v.txt",
+          verifiedBotCategory: "",
+          userAgentBrowser_notin: ["Curl", "ChromeHeadless", "GoogleBot", "TwitterBot", "Facebook", "Instagram", "BingBot", "BaiduSpider", "YandexBot", "DuckDuckBot", "AppleBot"]
         }
       ) {
         count
@@ -57,7 +72,7 @@ const STATS_FALLBACK_POLICY: ApiCachePolicy = {
 };
 const STATS_HIT_POLICY: ApiCachePolicy = {
   browser: 1800,
-  edge: 10800,
+  edge: 3600,
   swr: 86400,
   sie: 86400,
 };
@@ -129,7 +144,9 @@ export const onRequestGet: PagesFunction<StatsEnv> = async ({ env }) => {
       ? zone.daysPresent.length
       : 0;
     const visitors = Number(zone?.uniques7d?.[0]?.uniq?.uniques || 0);
-    const views = Number(zone?.viewsClean?.[0]?.count || 0);
+    const views =
+      Number(zone?.viewsClean?.[0]?.count || 0) +
+      Number(zone?.spaViews?.[0]?.count || 0);
     if (views <= 0 && visitors <= 0) {
       return jsonStatsResponse(
         { views: 0, visitors: 0, days: 0 },
