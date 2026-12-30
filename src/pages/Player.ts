@@ -1564,10 +1564,7 @@ export function mount(
       syncStage();
       renderBottomBar();
     }
-    prewarmStreamManifests([manualOverrideSource], signal, (sourceId, qVal) => {
-      if (signal.aborted) return;
-      applyDetectedQuality(sourceId, qVal);
-    });
+    prewarmStreamManifests([manualOverrideSource], signal);
     if (!manualQuery.trim()) {
       manualQuery = keyword;
     }
@@ -1666,10 +1663,7 @@ export function mount(
         syncStage();
         renderBottomBar();
         reconcileGuestState();
-        prewarmStreamManifests([manualOverrideSource], signal, (sourceId, qVal) => {
-          if (signal.aborted) return;
-          applyDetectedQuality(sourceId, qVal);
-        });
+        prewarmStreamManifests([manualOverrideSource], signal);
       })
       .catch(() => {});
   }
@@ -5103,10 +5097,7 @@ export function mount(
 
   // Pre-warm primary m3u8 manifest if sources came from prefetch cache
   if (sources.length > 0) {
-    prewarmStreamManifests(sources, signal, (sourceId, q) => {
-      if (signal.aborted) return;
-      applyDetectedQuality(sourceId, q);
-    });
+    prewarmStreamManifests(sources, signal);
   }
 
   // Fetch full details if not already cached (even when preview rendered immediately)
@@ -5171,10 +5162,7 @@ export function mount(
         syncStage();
         renderBottomBar();
         reconcileGuestState();
-        prewarmStreamManifests(defaultSources, signal, (sourceId, q) => {
-          if (signal.aborted) return;
-          applyDetectedQuality(sourceId, q);
-        });
+        prewarmStreamManifests(defaultSources, signal);
       })
       .catch(() => {
         if (signal.aborted) return;
